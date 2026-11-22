@@ -1,5 +1,103 @@
-# CTINASSL - Ba'Oré Cosmetics
+# Ba'Oré Cosmetics Inventory
 
-Members: 
+## Team
+
 - Bacabac, Adrid T.
 - Oredina, Reyah Shane V.
+
+## Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | React 18, Vite, React Router, Lucide icons |
+| Backend | Node.js, Express, Zod validation |
+| Database | MongoDB (replica set `rs0`) with Mongoose |
+| Auth | JWT in an httpOnly cookie (`baore_token`) |
+
+## Features
+
+- Sign in with store username and password
+- Admin and Employee roles (stored role `user` is labeled Employee in the UI)
+- Dashboard metrics, low-stock alerts, and inventory value (Admin)
+- Product catalogue with search and category filters
+- Product create, edit, and delete (Admin)
+- Stock in / stock out and Admin movement types (restock, sale, adjustment, return)
+- Activity history with product name and SKU snapshots
+- Team account management (Admin): create, edit, reset password, delete
+- Stock bands: Out of stock (`0`), Low stock (`1–5`), In stock (`>5`)
+
+## Project layout
+
+```text
+├── src/                 React frontend
+│   ├── components/      Pages, layout, auth, modals
+│   ├── lib/             API client and helpers
+│   ├── state/           App state and session
+│   └── styles.css       Brand UI styles
+├── server/              Express API
+│   └── src/
+│       ├── routes/      HTTP paths and middleware
+│       ├── controllers/ Request handlers
+│       ├── services/    Business logic and transactions
+│       ├── models/      Mongoose schemas
+│       └── seed/        Starter catalogue and accounts
+├── docs/                Decisions and API notes
+└── SETUP.md             Full local setup guide
+```
+
+## Quick start
+
+Full Windows setup (MongoDB replica set, env files, seed, troubleshooting) is in **[SETUP.md](SETUP.md)**.
+
+```powershell
+# Install
+npm ci
+Set-Location server; npm ci; Set-Location ..
+
+# Configure (do not commit these files)
+Copy-Item .env.example .env
+Copy-Item server\.env.example server\.env
+# Edit JWT_SECRET and SEED_* passwords in server\.env
+
+# Seed once (MongoDB rs0 must be PRIMARY)
+Set-Location server; npm run seed; Set-Location ..
+
+# Run API (terminal 1)
+Set-Location server; npm run dev
+
+# Run frontend (terminal 2, repo root)
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. Use the seeded usernames `admin` and `employee` with the passwords you set in `server\.env`.
+
+API health check: `http://127.0.0.1:5000/api/health`
+
+## Scripts
+
+| Location | Command | Purpose |
+|---|---|---|
+| Root | `npm run dev` | Vite frontend |
+| Root | `npm run build` | Production frontend build |
+| Root | `npm test` | Frontend unit tests |
+| `server/` | `npm run dev` | Express API with watch |
+| `server/` | `npm run seed` | Indexes + starter data |
+| `server/` | `npm test` | Backend API tests (test database only) |
+
+## Documentation
+
+| File | Contents |
+|---|---|
+| [SETUP.md](SETUP.md) | Local install, MongoDB `rs0`, env, seed, run |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Product and architecture decisions |
+| [docs/backend/AUTH.md](docs/backend/AUTH.md) | Auth API |
+| [docs/backend/PRODUCTS.md](docs/backend/PRODUCTS.md) | Products API |
+| [docs/backend/MOVEMENTS.md](docs/backend/MOVEMENTS.md) | Stock movements API |
+| [docs/backend/ACCOUNTS.md](docs/backend/ACCOUNTS.md) | Accounts API |
+| [docs/backend/LEGACY_MIGRATION.md](docs/backend/LEGACY_MIGRATION.md) | One-time legacy sample repair |
+
+## Notes
+
+- Development is localhost-only. Do not commit `.env` files or real passwords.
+- Use `127.0.0.1` consistently for the browser and `CLIENT_ORIGIN` so the session cookie works.
+- Quantity on a product is not edited directly after create; record a stock movement instead.
