@@ -158,11 +158,6 @@ export function validateProductFields(form, mode) {
   return errors;
 }
 
-export function validateProductForm(form, mode) {
-  const errors = validateProductFields(form, mode);
-  return Object.values(errors)[0] || "";
-}
-
 export function createProductPayload(form) {
   return {
     name: form.name.trim(),
@@ -208,11 +203,6 @@ export function validateMovementFields(form, allowedTypes) {
     errors.note = `Note must be ${MAX_MOVEMENT_NOTE} characters or fewer.`;
   }
   return errors;
-}
-
-export function validateMovementForm(form, allowedTypes) {
-  const errors = validateMovementFields(form, allowedTypes);
-  return Object.values(errors)[0] || "";
 }
 
 export function movementPayload(form, productId) {

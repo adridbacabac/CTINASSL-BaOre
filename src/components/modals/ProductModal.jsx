@@ -1,6 +1,6 @@
 import React from "react";
 import { Sparkles, X } from "lucide-react";
-import { MAX_PRODUCT_PRICE, MAX_PRODUCT_QUANTITY, PRODUCT_BRAND, PRODUCT_NAME_MAX, SHADE_MAX } from "../../lib/constants";
+import { MAX_PRODUCT_PRICE, MAX_PRODUCT_QUANTITY, PRODUCT_BRAND, PRODUCT_NAME_MAX, SHADE_MAX, SKU_LIMIT } from "../../lib/constants";
 import { skuPrefixForCategory } from "../../lib/validation";
 
 function FieldError({ message }) {
@@ -20,11 +20,21 @@ export function ProductModal({
 }) {
   const skuHint = skuPrefixForCategory(form.category) || "FAC";
 
+  React.useEffect(() => {
+    if (!productModal) return undefined;
+    const onKeyDown = (event) => {
+      // An in-flight save must not be interrupted by an accidental Escape.
+      if (event.key === "Escape" && !productPending) setProductModal(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [productModal, productPending, setProductModal]);
+
   return productModal && (
         <div className="modal-shade" onMouseDown={(e) => {
           if (e.target === e.currentTarget) setProductModal(false);
         }}>
-          <div className="product-modal">
+          <div className="product-modal" role="dialog" aria-modal="true" aria-label={editId ? "Edit product" : "Add a new product"}>
             <div className="modal-head">
               <div>
                 <div className="eyebrow"><Sparkles size={12} /> Product details</div>
@@ -50,7 +60,7 @@ export function ProductModal({
                   SKU
                   <input
                     value={form.sku}
-                    maxLength={7}
+                    maxLength={SKU_LIMIT}
                     aria-invalid={Boolean(fieldErrors.sku)}
                     onChange={(e) => setForm({ ...form, sku: e.target.value })}
                     placeholder={`${skuHint}-001`}

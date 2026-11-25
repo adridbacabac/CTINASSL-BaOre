@@ -413,6 +413,17 @@ export function AppStateProvider({ children }) {
     return "ready";
   }
 
+  /**
+   * Reloads only the stock movement list. The Activity screen uses this for its
+   * retry button; `loadCatalog` would also refetch the product catalogue that
+   * screen never renders.
+   */
+  async function loadMovements() {
+    setMovementsStatus("loading");
+    setMovementsError("");
+    await refreshMovements(currentUser?.role);
+  }
+
   async function handleSessionFailure(result) {
     if (result.status === 401) {
       rememberSession("unauthenticated", null);
@@ -585,6 +596,7 @@ export function AppStateProvider({ children }) {
     movementsStatus,
     movementsError,
     movementPending,
+    loadMovements,
     username,
     setUsername,
     password,

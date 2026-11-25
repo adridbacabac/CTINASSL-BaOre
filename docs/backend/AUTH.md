@@ -54,9 +54,9 @@ Set these in `server/.env`. That file stays untracked.
 
 | Variable | Required | Notes |
 |---|---|---|
-| `JWT_SECRET` | Yes | At least 32 characters. The example placeholder and a repeated character are rejected. The value is never printed. |
+| `JWT_SECRET` | Yes | At least 32 characters. The example placeholder, any value containing `replace-with`, and a repeated character are rejected. The value is never printed. |
 | `JWT_EXPIRES_IN` | No | A duration such as `8h`, from `1m` through `30d`. Omitted means `8h`. |
-| `CLIENT_ORIGIN` | Yes | Exact frontend origin, for example `http://127.0.0.1:5173`. Host and port must match the browser address. |
+| `CLIENT_ORIGIN` | Yes | Exact frontend origin, for example `http://127.0.0.1:5173`. Host and port must match the browser address. A trailing slash is normalized away; a path, query, or fragment is rejected at startup. |
 | `MONGODB_URI` | Yes | Must select `baore_cosmetics` and `replicaSet=rs0` for the running server. |
 | `PORT` | Yes | API port, for example `5000`. |
 | `NODE_ENV` | Yes | `development`, `test`, or `production`. |
@@ -77,7 +77,7 @@ npm run dev
 npm run dev
 ```
 
-The frontend command runs from `BaOre-Cosmetics-Admin/StockEase-React-Frontend`. Copy `.env.example` to `.env` only if the API should use a different origin. The default is `VITE_API_BASE_URL=http://127.0.0.1:5000`.
+The frontend command runs from the repository root. Copy `.env.example` to `.env` only if the API should use a different origin. The default is `VITE_API_BASE_URL=http://127.0.0.1:5000`.
 
 On startup the app calls `GET /api/auth/me` once. A 401 shows the sign-in screen. A network failure shows a retry screen and does not treat the person as signed out. The same startup deletes leftover `baore-session`, `baore-users`, `baore-items`, and `baore-movements` values from `localStorage`. Those keys are not read or written. `src/lib/storage.js` has been removed.
 

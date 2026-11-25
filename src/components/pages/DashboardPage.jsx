@@ -2,7 +2,7 @@ import React from "react";
 import { AlertTriangle, Boxes, ChevronRight, CircleDollarSign, ClipboardList, Droplets, Eye, Heart, Package, PackageX, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import { activityView, catalogView, movementProductLabel } from "../../lib/products";
 
-export function DashboardPage({ isAdmin, items, productsStatus, productsError, movementsStatus, movementsError, loadProducts, totalUnits, lowStockItems, outOfStockCount, inventoryValue, money, stockStatus, goTo, myMovements, movementDelta, movementLabel }) {
+export function DashboardPage({ isAdmin, items, productsStatus, productsError, movementsStatus, movementsError, loadProducts, loadMovements, totalUnits, lowStockItems, outOfStockCount, inventoryValue, money, stockStatus, goTo, myMovements, movementDelta, movementLabel }) {
   const productsView = catalogView(productsStatus, items);
   const movementsView = activityView(movementsStatus, myMovements);
   return (
@@ -133,7 +133,7 @@ export function DashboardPage({ isAdmin, items, productsStatus, productsError, m
                 <ClipboardList size={24} />
                 <strong>Your updates could not be loaded</strong>
                 <span>{movementsError}</span>
-                <button type="button" className="secondary-btn" onClick={loadProducts}><RefreshCw size={15} /> Try again</button>
+                <button type="button" className="secondary-btn" onClick={loadMovements}><RefreshCw size={15} /> Try again</button>
               </div>
             ) : movementsView === "ready" ? (
               <div className="list-stack">

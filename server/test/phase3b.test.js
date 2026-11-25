@@ -262,16 +262,32 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
     const first = await runSeed(seedEnv);
     assert.deepEqual(first.insertedUsers, ["admin", "employee"]);
     assert.equal(first.insertedProducts.length, 8);
+    assert.equal(first.insertedMovements, 8);
     assert.equal(first.insertedAdminGuard, true);
 
     let adminHash = "";
     let employeeHash = "";
     await useTestDb(async () => {
-      assert.equal(await mongoose.connection.collection("stockMovements").countDocuments(), 0);
       const admin = await User.findOne({ username: "admin" }).select("+passwordHash");
       const employee = await User.findOne({ username: "employee" }).select("+passwordHash");
       adminHash = admin.passwordHash;
       employeeHash = employee.passwordHash;
+
+      // Decision D12 applies to seeded stock too: every starter product begins with
+      // one restock movement so its catalogue quantity has a history entry.
+      const movements = await mongoose.connection.collection("stockMovements").find({}).toArray();
+      assert.equal(movements.length, 8);
+      const products = await Product.find({});
+      const quantityBySku = new Map(products.map((product) => [product.sku, product.quantity]));
+      for (const movement of movements) {
+        assert.equal(movement.type, "restock");
+        assert.equal(movement.note, "Opening stock");
+        assert.equal(movement.quantityBefore, 0);
+        assert.equal(movement.quantityAfter, quantityBySku.get(movement.sku));
+        assert.equal(movement.quantity, movement.quantityAfter);
+        assert.equal(String(movement.userId), String(admin._id));
+      }
+      assert.equal(new Set(movements.map((movement) => movement.sku)).size, 8);
       assert.equal(await bcrypt.compare(adminPassword, adminHash), true);
       assert.equal(await bcrypt.compare(employeePassword, employeeHash), true);
       assert.notEqual(adminHash, adminPassword);
@@ -303,6 +319,7 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
       assert.equal(await bcrypt.compare("Replacement#Admin1", admin.passwordHash), false);
       assert.equal(await mongoose.connection.collection("products").countDocuments(), 8);
       assert.equal(await mongoose.connection.collection("users").countDocuments(), 2);
+      assert.equal(await mongoose.connection.collection("stockMovements").countDocuments(), 8);
     });
   });
 

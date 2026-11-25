@@ -26,10 +26,14 @@ import {
   sortProducts,
   updateProductPayload,
   upsertProduct,
-  validateMovementForm,
-  validateProductForm,
+  validateMovementFields,
+  validateProductFields,
 } from "./products.js";
 import { catalogueTotals, lowStockProducts, roleLabel, stockStatus } from "./stock.js";
+
+/** The app shows the first field error; tests assert on that same string. */
+const productFormError = (value, mode) => Object.values(validateProductFields(value, mode))[0] || "";
+const movementFormError = (value, allowedTypes) => Object.values(validateMovementFields(value, allowedTypes))[0] || "";
 
 function walkSources(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -188,25 +192,25 @@ describe("product and movement API client", () => {
 
 describe("inventory form and state rules", () => {
   test("validates product fields the way the API does", () => {
-    assert.equal(validateProductForm(form, "create"), "");
-    assert.match(validateProductForm({ ...form, name: "." }, "create"), /3 letters/);
-    assert.match(validateProductForm({ ...form, name: "Ab" }, "create"), /3 letters/);
-    assert.match(validateProductForm({ ...form, name: "n".repeat(121) }, "create"), /120 characters|3 letters/);
-    assert.match(validateProductForm({ ...form, sku: "SKN100" }, "create"), /FAC-001/);
-    assert.match(validateProductForm({ ...form, sku: "skn-100" }, "create"), /FAC-001/);
-    assert.match(validateProductForm({ ...form, sku: "FAC-100" }, "create"), /prefix must match/);
-    assert.match(validateProductForm({ ...form, shade: "." }, "create"), /3 letters/);
-    assert.match(validateProductForm({ ...form, shade: "h".repeat(81) }, "create"), /3 letters|80 characters/);
-    assert.equal(validateProductForm({ ...form, category: "Hair" }, "create"), "Choose one of the store categories.");
-    assert.match(validateProductForm({ ...form, price: "10.999" }, "create"), /two decimal places|10,000/);
-    assert.match(validateProductForm({ ...form, price: "-1" }, "create"), /0\.00|10,000/);
-    assert.match(validateProductForm({ ...form, price: "10000.01" }, "create"), /10,000/);
-    assert.equal(validateProductForm({ ...form, price: "10000" }, "create"), "");
-    assert.equal(validateProductForm({ ...form, quantity: "1.5" }, "create"), "Opening quantity must be a whole number of 0 or more.");
-    assert.match(validateProductForm({ ...form, quantity: "100000" }, "create"), /at most/);
-    assert.equal(validateProductForm({ ...form, quantity: "" }, "edit"), "");
+    assert.equal(productFormError(form, "create"), "");
+    assert.match(productFormError({ ...form, name: "." }, "create"), /3 letters/);
+    assert.match(productFormError({ ...form, name: "Ab" }, "create"), /3 letters/);
+    assert.match(productFormError({ ...form, name: "n".repeat(121) }, "create"), /120 characters|3 letters/);
+    assert.match(productFormError({ ...form, sku: "SKN100" }, "create"), /FAC-001/);
+    assert.match(productFormError({ ...form, sku: "skn-100" }, "create"), /FAC-001/);
+    assert.match(productFormError({ ...form, sku: "FAC-100" }, "create"), /prefix must match/);
+    assert.match(productFormError({ ...form, shade: "." }, "create"), /3 letters/);
+    assert.match(productFormError({ ...form, shade: "h".repeat(81) }, "create"), /3 letters|80 characters/);
+    assert.equal(productFormError({ ...form, category: "Hair" }, "create"), "Choose one of the store categories.");
+    assert.match(productFormError({ ...form, price: "10.999" }, "create"), /two decimal places|10,000/);
+    assert.match(productFormError({ ...form, price: "-1" }, "create"), /0\.00|10,000/);
+    assert.match(productFormError({ ...form, price: "10000.01" }, "create"), /10,000/);
+    assert.equal(productFormError({ ...form, price: "10000" }, "create"), "");
+    assert.equal(productFormError({ ...form, quantity: "1.5" }, "create"), "Opening quantity must be a whole number of 0 or more.");
+    assert.match(productFormError({ ...form, quantity: "100000" }, "create"), /at most/);
+    assert.equal(productFormError({ ...form, quantity: "" }, "edit"), "");
     for (const [category, sku] of [["Face", "FAC-001"], ["Lips", "LIP-023"], ["Cheeks", "CHK-105"], ["Eyes", "EYE-012"], ["Tools & Brushes", "TAB-001"], ["Skincare", "SKN-250"]]) {
-      assert.equal(validateProductForm({ ...form, category, sku }, "create"), "");
+      assert.equal(productFormError({ ...form, category, sku }, "create"), "");
     }
   });
 
@@ -225,12 +229,12 @@ describe("inventory form and state rules", () => {
   test("restricts movement types by role and describes catalogue states", () => {
     assert.deepEqual(adminMovementTypes.map((type) => type.id), ["restock", "sale", "adjustment", "return"]);
     assert.deepEqual(employeeMovementTypes.map((type) => type.id), ["stock_out", "stock_in"]);
-    assert.equal(validateMovementForm({ type: "restock", quantity: "1", note: "", direction: "out" }, employeeMovementTypes), "You do not have access to this action.");
-    assert.equal(validateMovementForm({ type: "stock_out", quantity: "2", note: "", direction: "out" }, employeeMovementTypes), "");
-    assert.equal(validateMovementForm({ type: "stock_out", quantity: "0", note: "", direction: "out" }, employeeMovementTypes), "Enter a whole number of units of 1 or more.");
-    assert.match(validateMovementForm({ type: "stock_out", quantity: "100000", note: "", direction: "out" }, employeeMovementTypes), /at most/);
-    assert.match(validateMovementForm({ type: "stock_out", quantity: "1", note: "n".repeat(501), direction: "out" }, employeeMovementTypes), /Note must be/);
-    assert.equal(validateMovementForm({ type: "adjustment", quantity: "1", note: "", direction: "sideways" }, adminMovementTypes), "Direction must be in or out for an adjustment.");
+    assert.equal(movementFormError({ type: "restock", quantity: "1", note: "", direction: "out" }, employeeMovementTypes), "You do not have access to this action.");
+    assert.equal(movementFormError({ type: "stock_out", quantity: "2", note: "", direction: "out" }, employeeMovementTypes), "");
+    assert.equal(movementFormError({ type: "stock_out", quantity: "0", note: "", direction: "out" }, employeeMovementTypes), "Enter a whole number of units of 1 or more.");
+    assert.match(movementFormError({ type: "stock_out", quantity: "100000", note: "", direction: "out" }, employeeMovementTypes), /at most/);
+    assert.match(movementFormError({ type: "stock_out", quantity: "1", note: "n".repeat(501), direction: "out" }, employeeMovementTypes), /Note must be/);
+    assert.equal(movementFormError({ type: "adjustment", quantity: "1", note: "", direction: "sideways" }, adminMovementTypes), "Direction must be in or out for an adjustment.");
     assert.equal(catalogView("loading", []), "loading");
     assert.equal(catalogView("idle", []), "loading");
     assert.equal(catalogView("error", []), "error");

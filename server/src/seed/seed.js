@@ -5,7 +5,7 @@ import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 import { connectDatabase, disconnectDatabase } from "../config/database.js";
 import { ensureIndexes } from "../config/indexes.js";
-import { ADMIN_GUARD_ID } from "../models/constants.js";
+import { ADMIN_GUARD_ID, OPENING_STOCK_NOTE } from "../models/constants.js";
 import { AdminGuard, Product, StockMovement, User } from "../models/index.js";
 import { isStrongPassword, PASSWORD_RULES_MESSAGE } from "../validation/fieldRules.js";
 import { starterAccounts, starterProducts } from "./catalog.js";
@@ -196,6 +196,28 @@ export async function buildSeedPlan() {
   };
 }
 
+/**
+ * Mirrors Decision D12 for seeded data: a product that starts with stock gets one
+ * `restock` movement recording where that stock came from. Without this, seeded
+ * products appeared in the catalogue with no history behind their quantity, while
+ * products created through the API always had an `Opening stock` movement.
+ */
+function openingStockMovements(products, actorId) {
+  return products
+    .filter((product) => product.quantity > 0)
+    .map((product) => ({
+      productId: product._id,
+      userId: actorId,
+      type: "restock",
+      quantity: product.quantity,
+      note: OPENING_STOCK_NOTE,
+      quantityBefore: 0,
+      quantityAfter: product.quantity,
+      productName: product.name,
+      sku: product.sku,
+    }));
+}
+
 async function applySeedPlan(plan, config) {
   await ensureIndexes();
 
@@ -205,6 +227,7 @@ async function applySeedPlan(plan, config) {
     passwordHashes.push(await bcrypt.hash(password, config.bcryptCost));
   }
 
+  let insertedMovementCount = 0;
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
@@ -217,8 +240,23 @@ async function applySeedPlan(plan, config) {
           role: account.role,
         })), { session, ordered: true });
       }
+      let insertedProducts = [];
       if (plan.productInserts.length > 0) {
-        await Product.create(plan.productInserts, { session, ordered: true });
+        insertedProducts = await Product.create(plan.productInserts, { session, ordered: true });
+      }
+      if (insertedProducts.length > 0) {
+        const adminStarter = starterAccounts.find((account) => account.role === "admin");
+        const actor = adminStarter
+          ? await User.findOne({ username: adminStarter.username }).session(session)
+          : null;
+        if (!actor) {
+          throw new Error("The starter administrator account is missing, so opening stock could not be recorded.");
+        }
+        const movements = openingStockMovements(insertedProducts, actor._id);
+        if (movements.length > 0) {
+          await StockMovement.create(movements, { session, ordered: true });
+          insertedMovementCount = movements.length;
+        }
       }
       if (plan.guardAction === "insert") {
         await AdminGuard.create([{ _id: ADMIN_GUARD_ID, revision: 0 }], { session, ordered: true });
@@ -240,6 +278,7 @@ async function applySeedPlan(plan, config) {
     skippedUsers: plan.skippedUsers,
     insertedProducts: plan.productInserts.map((product) => product.sku),
     skippedProducts: plan.skippedProducts,
+    insertedMovements: insertedMovementCount,
     insertedAdminGuard: plan.guardAction === "insert",
   };
 }
@@ -263,6 +302,7 @@ function printSummary(summary) {
   console.log(`Skipped users: ${summary.skippedUsers.join(", ") || "none"}`);
   console.log(`Inserted products: ${summary.insertedProducts.join(", ") || "none"}`);
   console.log(`Skipped products: ${summary.skippedProducts.join(", ") || "none"}`);
+  console.log(`Opening stock movements: ${summary.insertedMovements}`);
   console.log(`Admin guard: ${summary.insertedAdminGuard ? "inserted" : "already present"}`);
 }
 

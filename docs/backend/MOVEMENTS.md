@@ -92,7 +92,7 @@ The product's `updatedAt` changes with the quantity, per Decision D5.
 
 ## History
 
-Movements are not updated when a product is renamed, and they are not deleted when the product is hard-deleted. `productName`, `sku`, `quantityBefore`, and `quantityAfter` stay as they were at recording time. Opening-stock movements created with a product use the same collection and appear in these lists.
+Movements are not updated when a product is renamed, and they are not deleted when the product is hard-deleted. `productName`, `sku`, `quantityBefore`, and `quantityAfter` stay as they were at recording time. Opening-stock movements — created by the API when a product starts with stock, and by the seed for each starter product — use the same collection and appear in these lists.
 
 ## Limitations
 

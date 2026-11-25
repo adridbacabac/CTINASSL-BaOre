@@ -84,5 +84,7 @@ The Team page loads accounts only for an admin session. A `401` from an account 
 ## Limitations
 
 - Logout and password reset end sessions early via `sessionVersion`. A deleted or demoted account loses access on its next request.
+- Deleting an account leaves its stock movements in place with the deleted account id. The Activity page shows those rows as `Unknown` because the name is no longer available; the audit trail itself is not erased.
+- Any admin can reset any other admin's password, which gives them access to that account. There is no separate confirmation step or audit record for account changes.
 - Every account write waits on the guard document, not only admin changes. This keeps the rules in one place and is not a concern at store scale.
 - There is no self-service password change and no email verification.

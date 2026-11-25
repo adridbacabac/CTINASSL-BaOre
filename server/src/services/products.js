@@ -1,5 +1,5 @@
 import { HttpError } from "../http/errors.js";
-import { MAX_PRODUCT_PRICE, MAX_PRODUCT_QUANTITY, PRODUCT_BRAND } from "../models/constants.js";
+import { MAX_PRODUCT_PRICE, MAX_PRODUCT_QUANTITY, OPENING_STOCK_NOTE, PRODUCT_BRAND } from "../models/constants.js";
 import { Product, deriveStockStatus } from "../models/Product.js";
 import { StockMovement } from "../models/StockMovement.js";
 import { BRAND_MESSAGE, SKU_CATEGORY_MESSAGE, skuMatchesCategory } from "../validation/fieldRules.js";
@@ -8,7 +8,6 @@ import { runTransaction } from "./transaction.js";
 const NOT_FOUND = "Product not found.";
 const DUPLICATE_SKU = "That SKU is already in use.";
 const QUANTITY_EDIT_MESSAGE = "Quantity cannot be edited here. Record a stock movement to change it.";
-export const OPENING_STOCK_NOTE = "Opening stock";
 
 function isoDate(value) {
   return value instanceof Date ? value.toISOString() : null;

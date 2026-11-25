@@ -17,11 +17,21 @@ export function MovementModal({
   movementPending,
   fieldErrors = {},
 }) {
+  React.useEffect(() => {
+    if (!movementModal) return undefined;
+    const onKeyDown = (event) => {
+      // An in-flight movement must not be interrupted by an accidental Escape.
+      if (event.key === "Escape" && !movementPending) setMovementModal(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [movementModal, movementPending, setMovementModal]);
+
   return movementModal && (
         <div className="modal-shade" onMouseDown={(e) => {
           if (e.target === e.currentTarget) setMovementModal(null);
         }}>
-          <div className="product-modal">
+          <div className="product-modal" role="dialog" aria-modal="true" aria-label={`Update stock for ${movementModal.name}`}>
             <div className="modal-head">
               <div>
                 <div className="eyebrow"><ClipboardList size={12} /> {movementModal.sku}</div>

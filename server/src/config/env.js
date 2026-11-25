@@ -7,6 +7,8 @@ dotenv.config({ path: path.join(serverRoot, ".env") });
 
 const allowedEnvironments = new Set(["development", "production", "test"]);
 const placeholderJwtSecret = "replace-with-a-long-random-secret";
+/** Catches example values copied from SETUP.md or a .env template. */
+const placeholderSecretPattern = /replace[-_\s]?with/i;
 const durationUnits = { s: 1, m: 60, h: 3600, d: 86400 };
 
 export const DEFAULT_BCRYPT_COST = 12;
@@ -22,6 +24,9 @@ export function jwtSecretProblem(value) {
   }
   if (value === placeholderJwtSecret) {
     return "JWT_SECRET must not use the example placeholder.";
+  }
+  if (placeholderSecretPattern.test(value)) {
+    return "JWT_SECRET must not use an example value from the documentation.";
   }
   if (/^(.)\1+$/.test(value)) {
     return "JWT_SECRET must not be a repeated character.";
@@ -52,7 +57,12 @@ export function loadEnv(env = process.env) {
   const port = Number(env.PORT);
   const nodeEnv = env.NODE_ENV || "";
   const mongodbUri = env.MONGODB_URI || "";
-  const clientOrigin = env.CLIENT_ORIGIN || "";
+  const rawClientOrigin = env.CLIENT_ORIGIN || "";
+  const parsedClientOrigin = rawClientOrigin ? readUrl(rawClientOrigin) : null;
+  // CORS compares the browser's Origin header to this value with ===, so keep the
+  // normalized origin. A trailing slash or an uppercase host would otherwise be
+  // accepted here and then silently reject every credentialed request.
+  const clientOrigin = parsedClientOrigin ? parsedClientOrigin.origin : "";
   const jwtSecret = env.JWT_SECRET || "";
   const jwtExpiresIn = env.JWT_EXPIRES_IN === undefined || env.JWT_EXPIRES_IN === ""
     ? "8h"
@@ -81,10 +91,14 @@ export function loadEnv(env = process.env) {
     }
   }
 
-  if (!clientOrigin) {
+  if (!rawClientOrigin) {
     errors.push("CLIENT_ORIGIN is required.");
-  } else if (clientOrigin === "*" || !readUrl(clientOrigin)) {
-    errors.push("CLIENT_ORIGIN must be a valid URL.");
+  } else if (!parsedClientOrigin) {
+    errors.push("CLIENT_ORIGIN must be a valid URL such as http://127.0.0.1:5173.");
+  } else if (!/^https?:$/.test(parsedClientOrigin.protocol)) {
+    errors.push("CLIENT_ORIGIN must use http or https.");
+  } else if (parsedClientOrigin.pathname !== "/" || parsedClientOrigin.search || parsedClientOrigin.hash) {
+    errors.push("CLIENT_ORIGIN must be a bare origin with no path, query, or fragment.");
   }
 
   const secretProblem = jwtSecretProblem(jwtSecret);

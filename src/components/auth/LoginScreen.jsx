@@ -1,5 +1,6 @@
 import React from "react";
 import { ChevronRight, Sparkles } from "lucide-react";
+import { PasswordInput } from "../layout/PasswordInput";
 import { Toast } from "../layout/Toast";
 
 export function LoginScreen({ username, setUsername, password, setPassword, loginError, setLoginError, loginPending, handleLogin, toast }) {
@@ -16,18 +17,19 @@ export function LoginScreen({ username, setUsername, password, setPassword, logi
                 <input
                   value={username}
                   onChange={(e) => { setUsername(e.target.value); setLoginError(""); }}
-                  placeholder="admin"
+                  placeholder="Enter your username"
                   autoComplete="username"
                 />
               </label>
               <label>
                 Password
-                <input
-                  type="password"
+                <PasswordInput
+                  id="login-password"
                   value={password}
                   onChange={(e) => { setPassword(e.target.value); setLoginError(""); }}
-                  placeholder="Your password"
+                  placeholder="Enter your password"
                   autoComplete="current-password"
+                  label="password"
                 />
               </label>
               {loginError && <p className="form-error">{loginError}</p>}

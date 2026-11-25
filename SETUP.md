@@ -115,7 +115,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
 Set `SEED_ADMIN_PASSWORD` and `SEED_EMPLOYEE_PASSWORD` to the initial passwords for the seeded administrator and employee accounts. Both are required when running the seed command, and both must meet the password rules (8+ characters with uppercase, lowercase, a number, and one of `! @ # $ % ^ & * _ -`). Recommended local demo values are listed under “Local demo sign-in” below. The seed script hashes them before storing them and does not overwrite an existing starter account’s password on later runs.
 
-The `CLIENT_ORIGIN` must exactly match the browser origin, including the host and port. With the provided values, open the site at `http://127.0.0.1:5173` (not `http://localhost:5173`), so the credentialed API requests and session cookie use the configured origin.
+The `CLIENT_ORIGIN` must exactly match the browser origin, including the host and port. With the provided values, open the site at `http://127.0.0.1:5173` (not `http://localhost:5173`), so the credentialed API requests and session cookie use the configured origin. A trailing slash is normalized away at startup, but any path (such as `http://127.0.0.1:5173/app`) is rejected with a configuration error.
 
 ## Create and seed the database
 
@@ -126,7 +126,7 @@ Set-Location server
 npm run seed
 ```
 
-The seed command creates the `baore_cosmetics` database on its first successful write, creates the required collection indexes, and inserts the starter products and accounts. You do not need to create the database or collections manually. It is safe to rerun when the existing starter records match; conflicting existing records cause the seed to stop rather than overwrite them.
+The seed command creates the `baore_cosmetics` database on its first successful write, creates the required collection indexes, and inserts the starter products and accounts. Each starter product that begins with stock also gets one `restock` movement noted `Opening stock`, so its catalogue quantity has a history entry from the first run. You do not need to create the database or collections manually. It is safe to rerun when the existing starter records match; conflicting existing records cause the seed to stop rather than overwrite them.
 
 Starting the API (`npm run dev` / `npm start` in `server/`) also runs `ensureIndexes()` after connecting, so unique indexes on SKU, username, and email exist even if you have not re-seeded.
 
@@ -155,7 +155,7 @@ Quantity cannot be changed on product edit — use a stock movement.
 | `admin` | `BaOre#Admin8` | Admin |
 | `employee` | `BaOre#Staff8` | Employee |
 
-Set the same values in `server/.env` as `SEED_ADMIN_PASSWORD` and `SEED_EMPLOYEE_PASSWORD` before the first `npm run seed`. The seed script hashes them and does not overwrite an existing starter account’s password on later runs. If your database was seeded with older passwords, either sign in with those passwords and reset via Team, or drop the local `baore_cosmetics` database and re-seed.
+Set the same values in `server/.env` as `SEED_ADMIN_PASSWORD` and `SEED_EMPLOYEE_PASSWORD` before the first `npm run seed`. These are local demo values only: choose your own for anything beyond your own machine, and never commit them. The seed script hashes them and does not overwrite an existing starter account’s password on later runs. If your database was seeded with older passwords, either sign in with those passwords and reset via Team, or drop the local `baore_cosmetics` database and re-seed.
 
 ## Run the backend and frontend
 
@@ -182,15 +182,17 @@ In the second terminal, start the Vite frontend from the repository root:
 npm run dev
 ```
 
-Open the URL Vite prints, normally `http://127.0.0.1:5173`.
+Open `http://127.0.0.1:5173` in the browser. The dev server binds to `127.0.0.1` because of `vite.config.js`, and `strictPort` makes it stop with a clear error if port 5173 is taken. Do not switch to `localhost`: the API compares `CLIENT_ORIGIN` to the browser origin exactly, so `http://localhost:5173` cannot sign in and cannot read the session cookie.
 
 To run the available automated tests:
 
+The frontend tests are pure unit tests and need nothing running. The server tests need MongoDB running as the `rs0` replica set: every API suite connects to `mongodb://127.0.0.1:27017/baore_cosmetics_test?replicaSet=rs0`, creates its own data, and drops that database when it finishes. They never read or write `baore_cosmetics`. Without MongoDB running, `npm test` in `server/` fails with connection timeouts.
+
 ```powershell
-# From the repository root
+# From the repository root (no database needed)
 npm test
 
-# From the server folder
+# From the server folder (MongoDB rs0 must be running)
 npm test
 ```
 

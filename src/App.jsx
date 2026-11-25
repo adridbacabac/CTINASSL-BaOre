@@ -206,6 +206,7 @@ function DashboardRoute() {
     movementsStatus,
     movementsError,
     loadProducts,
+    loadMovements,
     totalUnits,
     lowStockItems,
     outOfStockCount,
@@ -223,6 +224,7 @@ function DashboardRoute() {
       movementsStatus={movementsStatus}
       movementsError={movementsError}
       loadProducts={loadProducts}
+      loadMovements={loadMovements}
       totalUnits={totalUnits}
       lowStockItems={lowStockItems}
       outOfStockCount={outOfStockCount}
@@ -283,14 +285,14 @@ function InventoryRoute() {
 }
 
 function ActivityRoute() {
-  const { movements, movementsStatus, movementsError, loadProducts, accounts, currentUser } = useAppState();
+  const { movements, movementsStatus, movementsError, loadMovements, accounts, currentUser } = useAppState();
 
   return (
     <ActivityPage
       movements={movements}
       movementsStatus={movementsStatus}
       movementsError={movementsError}
-      loadMovements={loadProducts}
+      loadMovements={loadMovements}
       accounts={accounts}
       currentUser={currentUser}
       movementDelta={movementDelta}

@@ -30,18 +30,23 @@
 ## Project layout
 
 ```text
+├── vite.config.js       Dev server binding and React plugin
 ├── src/                 React frontend
 │   ├── components/      Pages, layout, auth, modals
-│   ├── lib/             API client and helpers
+│   ├── lib/             API client, validation, helpers (+ *.test.js)
 │   ├── state/           App state and session
 │   └── styles.css       Brand UI styles
 ├── server/              Express API
-│   └── src/
-│       ├── routes/      HTTP paths and middleware
-│       ├── controllers/ Request handlers
-│       ├── services/    Business logic and transactions
-│       ├── models/      Mongoose schemas
-│       └── seed/        Starter catalogue and accounts
+│   ├── src/
+│   │   ├── routes/      HTTP paths and middleware
+│   │   ├── controllers/ Request handlers
+│   │   ├── services/    Business logic and transactions
+│   │   ├── models/      Mongoose schemas and stored-field rules
+│   │   ├── config/      Environment, database, indexes
+│   │   ├── middleware/  Session and role guards
+│   │   ├── seed/        Starter catalogue and accounts
+│   │   └── migrations/  One-time legacy sample repair
+│   └── test/            API tests (need a running MongoDB rs0)
 ├── docs/                Decisions and API notes
 └── SETUP.md             Full local setup guide
 ```
@@ -83,7 +88,7 @@ API health check: `http://127.0.0.1:5000/api/health`
 | Root | `npm test` | Frontend unit tests |
 | `server/` | `npm run dev` | Express API with watch |
 | `server/` | `npm run seed` | Indexes + starter data |
-| `server/` | `npm test` | Backend API tests (test database only) |
+| `server/` | `npm test` | Backend API tests (test database only; needs MongoDB `rs0`) |
 
 ## Documentation
 

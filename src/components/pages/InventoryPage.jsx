@@ -10,7 +10,21 @@ import silkTouchSettingPowderImage from "../../Product Images/Silk Touch Setting
 import starlitEyeshadowPaletteImage from "../../Product Images/Starlit Eyeshadow Palette.png";
 import velvetMatteLipstickImage from "../../Product Images/Velvet Matte Lipstick.png";
 
-const productImages = {
+// Photographs are matched by SKU first and product name second. Keying them by name
+// alone meant that renaming a product in the edit form permanently orphaned its
+// image, because the name is the only thing the map looked at.
+const productImagesBySku = {
+  "CHK-003": cloudNineBlushImage,
+  "FAC-002": dewyGlowFoundationImage,
+  "EYE-004": lashMuseMascaraImage,
+  "LIP-006": petalShineLipGlossImage,
+  "CHK-008": sculptDefineContourImage,
+  "FAC-005": silkTouchSettingPowderImage,
+  "EYE-007": starlitEyeshadowPaletteImage,
+  "LIP-001": velvetMatteLipstickImage,
+};
+
+const productImagesByName = {
   "Cloud Nine Blush": cloudNineBlushImage,
   "Dewy Glow Foundation": dewyGlowFoundationImage,
   "Lash Muse Mascara": lashMuseMascaraImage,
@@ -20,6 +34,10 @@ const productImages = {
   "Starlit Eyeshadow Palette": starlitEyeshadowPaletteImage,
   "Velvet Matte Lipstick": velvetMatteLipstickImage,
 };
+
+function productImageFor(item) {
+  return productImagesBySku[item.sku] ?? productImagesByName[item.name] ?? null;
+}
 
 export function InventoryPage({ isAdmin, openAddProduct, items, productsStatus, productsError, productPending, movementPending, loadProducts, money, filteredItems, search, setSearch, filter, setFilter, categories, stockStatus, openMovement, openEditProduct, deleteProduct }) {
   const [stockFilter, setStockFilter] = React.useState("all");
@@ -82,12 +100,12 @@ export function InventoryPage({ isAdmin, openAddProduct, items, productsStatus, 
               <div className="inventory-grid">
                 {visibleItems.map((item, index) => {
                   const status = stockStatus(item.quantity);
-                  const image = productImages[item.name];
+                  const image = productImageFor(item);
                   return (
                     <article className="product-card" key={item.id}>
                       <div className={`product-art product-art-${index % 4}`} aria-label={image ? `${item.name} product image` : "Product image unavailable"} role="img">
                         {image ? (
-                          <img className="product-art-image" src={image} alt={item.name} />
+                          <img className="product-art-image" src={image} alt={item.name} loading="lazy" decoding="async" />
                         ) : (
                           <>
                             <span className="product-art-frame" />

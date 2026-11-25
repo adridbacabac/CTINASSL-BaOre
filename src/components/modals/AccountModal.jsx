@@ -1,5 +1,6 @@
-import React, { useState } from "react";
-import { Eye, EyeOff, KeyRound, Plus, Save, Users, X } from "lucide-react";
+import React from "react";
+import { KeyRound, Plus, Save, Users, X } from "lucide-react";
+import { PasswordInput } from "../layout/PasswordInput";
 import { roleLockReason, PASSWORD_RULES_MESSAGE } from "../../lib/accounts";
 import { ACCOUNT_NAME_MAX, USERNAME_MAX } from "../../lib/constants";
 
@@ -14,29 +15,18 @@ function FieldError({ message }) {
 }
 
 function PasswordField({ value, onChange, error, id = "account-password" }) {
-  const [visible, setVisible] = useState(false);
   return (
     <label htmlFor={id}>
       {id === "account-password-reset" ? "New password" : "Password"}
-      <div className="password-field">
-        <input
-          id={id}
-          type={visible ? "text" : "password"}
-          value={value}
-          onChange={onChange}
-          placeholder="At least 8 characters"
-          autoComplete="new-password"
-          aria-invalid={Boolean(error)}
-        />
-        <button
-          type="button"
-          className="password-toggle"
-          onClick={() => setVisible((current) => !current)}
-          aria-label={visible ? "Hide password" : "Show password"}
-        >
-          {visible ? <EyeOff size={16} /> : <Eye size={16} />}
-        </button>
-      </div>
+      <PasswordInput
+        id={id}
+        value={value}
+        onChange={onChange}
+        placeholder="At least 8 characters"
+        autoComplete="new-password"
+        invalid={Boolean(error)}
+        label="password"
+      />
       <span className="field-hint">{PASSWORD_RULES_MESSAGE}</span>
       <FieldError message={error} />
     </label>
@@ -54,6 +44,16 @@ export function AccountModal({
   currentUser,
   fieldErrors = {},
 }) {
+  React.useEffect(() => {
+    if (!accountModal) return undefined;
+    const onKeyDown = (event) => {
+      // A save in flight must not be interrupted by an accidental Escape.
+      if (event.key === "Escape" && !accountPending) setAccountModal(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [accountModal, accountPending, setAccountModal]);
+
   if (!accountModal) return null;
   const { mode, account } = accountModal;
   const close = () => {
@@ -65,7 +65,7 @@ export function AccountModal({
         <div className="modal-shade" onMouseDown={(e) => {
           if (e.target === e.currentTarget) close();
         }}>
-          <div className="product-modal">
+          <div className="product-modal" role="dialog" aria-modal="true" aria-label={titles[mode]}>
             <div className="modal-head">
               <div>
                 <div className="eyebrow"><Users size={12} /> Store access</div>

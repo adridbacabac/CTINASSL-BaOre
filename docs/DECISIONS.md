@@ -10,10 +10,10 @@ Approved decisions. These are recorded as specified and are not implemented by t
 | D4 | Product quantity is read-only in Edit Product. Stock changes happen only through stock movements. |
 | D5 | Add product `createdAt` and `updatedAt`; add movement `quantityBefore`, `quantityAfter`, `productName`, and `sku`. |
 | D6 | Database role value remains `user`. The UI label is Employee. |
-| D7 | Frontend dependencies include `react-router-dom` and `recharts`. Backend dependencies include `express`, `mongoose`, `bcryptjs`, `jsonwebtoken`, `helmet`, `cors`, `dotenv`, `express-rate-limit`, and `zod`. Add test tooling when justified. |
+| D7 | Frontend dependencies include `react-router-dom` and the Lucide icon set; no chart library was adopted. Backend dependencies include `express`, `mongoose`, `bcryptjs`, `jsonwebtoken`, `helmet`, `cors`, `dotenv`, `express-rate-limit`, and `zod`. Add test tooling when justified. |
 | D8 | Authentication uses a JWT stored in an httpOnly cookie. |
 | D9 | Prices allow up to two decimal places and display with centavos. |
-| D10 | Retire documented starter passwords. The seed script reads initial passwords from `.env`. Never commit real credentials. |
+| D10 | Retire the original hardcoded starter passwords. The seed script reads initial passwords from `.env`. Only values clearly marked as local demo values may appear in `SETUP.md`; never commit a real credential or a password used beyond the local machine. |
 | D11 | Quantity zero means out of stock. Low stock means 1–5. The dashboard has a separate Out of Stock card. |
 | D12 | Creating a product with quantity greater than zero creates a `restock` movement with note `Opening stock` as part of the same atomic operation. |
 | D13 | Do not migrate browser localStorage data. The database starts from seed products and starter accounts. |

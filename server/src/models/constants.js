@@ -47,3 +47,6 @@ export const MAX_MOVEMENT_QUANTITY = 99_999;
 
 /** Maximum length for an optional movement note. */
 export const MAX_MOVEMENT_NOTE = 500;
+
+/** Note stored on the movement that records a product's starting stock (Decision D12). */
+export const OPENING_STOCK_NOTE = "Opening stock";

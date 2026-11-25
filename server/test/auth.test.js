@@ -122,6 +122,18 @@ describe("authentication api", { concurrency: 1 }, () => {
     assert.throws(() => loadEnv({ ...baseServerEnv, JWT_EXPIRES_IN: "soon" }), /JWT_EXPIRES_IN/);
     assert.throws(() => loadEnv({ ...baseServerEnv, CLIENT_ORIGIN: "*" }), /CLIENT_ORIGIN/);
 
+    // The example value printed in SETUP.md must not be usable as a real secret.
+    assert.throws(() => loadEnv({
+      ...baseServerEnv,
+      JWT_SECRET: "replace-with-a-random-secret-of-at-least-32-characters",
+    }), /example value/);
+
+    // CORS compares the Origin header by string, so a trailing slash is normalized
+    // away instead of being accepted and then silently rejecting every request.
+    assert.equal(loadEnv({ ...baseServerEnv, CLIENT_ORIGIN: `${origin}/` }).clientOrigin, origin);
+    assert.throws(() => loadEnv({ ...baseServerEnv, CLIENT_ORIGIN: `${origin}/app` }), /bare origin/);
+    assert.throws(() => loadEnv({ ...baseServerEnv, CLIENT_ORIGIN: "file:///tmp/store" }), /http or https/);
+
     const configured = loadEnv({ ...baseServerEnv, JWT_EXPIRES_IN: "" });
     assert.equal(configured.jwtExpiresIn, "8h");
     assert.equal(configured.jwtExpiresInSeconds, 8 * 60 * 60);

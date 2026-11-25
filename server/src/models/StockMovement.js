@@ -61,7 +61,8 @@ const stockMovementSchema = new mongoose.Schema(
       },
     },
     productName: { type: String, required: true, trim: true, maxlength: 120 },
-    sku: { type: String, required: true, trim: true, uppercase: true, maxlength: 40 },
+    // Snapshot of Product.sku, so it uses the same 7-character shape as the source field.
+    sku: { type: String, required: true, trim: true, uppercase: true, maxlength: 7 },
   },
   {
     collection: "stockMovements",
