@@ -9,8 +9,8 @@ All responses are JSON. Errors use `{ "error": "..." }`. No response includes `p
 | Method and path | Auth | Behavior |
 |---|---|---|
 | `POST /api/auth/login` | Public | Body: `username` and `password`. Username is trimmed and compared in lowercase. Password is not trimmed. A wrong password and an unknown username both return `401` with `Invalid username or password.` |
-| `POST /api/auth/logout` | None required | Clears the session cookie and returns `{ "message": "Logged out." }`. |
-| `GET /api/auth/me` | Session cookie | Returns the current user from MongoDB. Missing, invalid, expired, and deleted-account tokens return `401` with `Authentication required.` |
+| `POST /api/auth/logout` | None required | Increments the account `sessionVersion` when a valid cookie is present (so the old JWT cannot be reused), clears the session cookie, and returns `{ "message": "Logged out." }`. Invalid cookies still clear the browser cookie without error. |
+| `GET /api/auth/me` | Session cookie | Returns the current user from MongoDB. Missing, invalid, expired, malformed, revoked (`sessionVersion` mismatch), and deleted-account tokens return `401` with `Authentication required.` |
 
 A successful login or `me` response looks like:
 

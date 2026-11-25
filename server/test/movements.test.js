@@ -206,15 +206,17 @@ describe("stock movement API", { concurrency: 1 }, () => {
       [{ productId: "not-an-id", type: "sale", quantity: 1 }, "Invalid product id."],
       [{ productId, quantity: 1 }, typeMessage],
       [{ productId, type: "transfer", quantity: 1 }, typeMessage],
-      [{ productId, type: "sale", quantity: 0 }, "Quantity must be a positive whole number."],
-      [{ productId, type: "sale", quantity: -2 }, "Quantity must be a positive whole number."],
-      [{ productId, type: "sale", quantity: 1.5 }, "Quantity must be a positive whole number."],
-      [{ productId, type: "sale", quantity: "2" }, "Quantity must be a positive whole number."],
+      [{ productId, type: "sale", quantity: 0 }, /Quantity must be a whole number/],
+      [{ productId, type: "sale", quantity: -2 }, /Quantity must be a whole number/],
+      [{ productId, type: "sale", quantity: 1.5 }, /Quantity must be a whole number/],
+      [{ productId, type: "sale", quantity: "2" }, /Quantity must be a whole number/],
+      [{ productId, type: "sale", quantity: 100_000 }, /Quantity must be a whole number/],
       [{ productId, type: "adjustment", quantity: 1 }, "Direction must be in or out for an adjustment."],
       [{ productId, type: "adjustment", quantity: 1, direction: "sideways" }, "Direction must be in or out."],
       [{ productId, type: "sale", quantity: 1, direction: "out" }, "Direction is only allowed for an adjustment."],
       [{ productId, type: "sale", quantity: 1, quantityAfter: 0 }, "Invalid request."],
       [{ productId, type: "sale", quantity: 1, note: 12 }, "Note must be text."],
+      [{ productId, type: "sale", quantity: 1, note: "n".repeat(501) }, /Note must be 500 characters/],
     ];
     for (const [body, message] of cases) {
       const response = await request(app).post("/api/movements").set("Cookie", cookie).send(body);

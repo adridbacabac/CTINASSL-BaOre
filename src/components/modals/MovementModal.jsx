@@ -1,7 +1,22 @@
 import React from "react";
 import { ClipboardList, Sparkles, X } from "lucide-react";
+import { MAX_MOVEMENT_NOTE, MAX_MOVEMENT_QUANTITY } from "../../lib/constants";
 
-export function MovementModal({ movementModal, setMovementModal, movementForm, setMovementForm, movementTypes, isAdmin, saveMovement, movementPending }) {
+function FieldError({ message }) {
+  return message ? <span className="field-error">{message}</span> : null;
+}
+
+export function MovementModal({
+  movementModal,
+  setMovementModal,
+  movementForm,
+  setMovementForm,
+  movementTypes,
+  isAdmin,
+  saveMovement,
+  movementPending,
+  fieldErrors = {},
+}) {
   return movementModal && (
         <div className="modal-shade" onMouseDown={(e) => {
           if (e.target === e.currentTarget) setMovementModal(null);
@@ -15,29 +30,57 @@ export function MovementModal({ movementModal, setMovementModal, movementForm, s
               </div>
               <button type="button" className="close-btn" onClick={() => setMovementModal(null)}><X size={18} /></button>
             </div>
-            <form onSubmit={saveMovement} className="product-form">
+            <form onSubmit={saveMovement} className="product-form" noValidate>
               <label>
                 Movement
-                <select value={movementForm.type} onChange={(e) => setMovementForm({ ...movementForm, type: e.target.value })}>
+                <select
+                  value={movementForm.type}
+                  aria-invalid={Boolean(fieldErrors.type)}
+                  onChange={(e) => setMovementForm({ ...movementForm, type: e.target.value })}
+                >
                   {movementTypes.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}
                 </select>
+                <FieldError message={fieldErrors.type} />
               </label>
               {movementForm.type === "adjustment" && (
                 <label>
                   Direction
-                  <select value={movementForm.direction} onChange={(e) => setMovementForm({ ...movementForm, direction: e.target.value })}>
+                  <select
+                    value={movementForm.direction}
+                    aria-invalid={Boolean(fieldErrors.direction)}
+                    onChange={(e) => setMovementForm({ ...movementForm, direction: e.target.value })}
+                  >
                     <option value="in">Add units</option>
                     <option value="out">Remove units</option>
                   </select>
+                  <FieldError message={fieldErrors.direction} />
                 </label>
               )}
               <label>
                 Units
-                <input type="number" min="1" step="1" value={movementForm.quantity} onChange={(e) => setMovementForm({ ...movementForm, quantity: e.target.value })} placeholder="1" />
+                <input
+                  type="number"
+                  min="1"
+                  max={MAX_MOVEMENT_QUANTITY}
+                  step="1"
+                  inputMode="numeric"
+                  value={movementForm.quantity}
+                  aria-invalid={Boolean(fieldErrors.quantity)}
+                  onChange={(e) => setMovementForm({ ...movementForm, quantity: e.target.value })}
+                  placeholder="1"
+                />
+                <FieldError message={fieldErrors.quantity} />
               </label>
               <label>
                 Note
-                <input value={movementForm.note} onChange={(e) => setMovementForm({ ...movementForm, note: e.target.value })} placeholder={isAdmin ? "New shipment, count fix..." : "Received stock, items leaving the shelf..."} />
+                <input
+                  value={movementForm.note}
+                  maxLength={MAX_MOVEMENT_NOTE}
+                  aria-invalid={Boolean(fieldErrors.note)}
+                  onChange={(e) => setMovementForm({ ...movementForm, note: e.target.value })}
+                  placeholder={isAdmin ? "New shipment, count fix..." : "Received stock, items leaving the shelf..."}
+                />
+                <FieldError message={fieldErrors.note} />
               </label>
               <div className="form-actions">
                 <button type="button" className="secondary-btn" onClick={() => setMovementModal(null)} disabled={movementPending}>Cancel</button>

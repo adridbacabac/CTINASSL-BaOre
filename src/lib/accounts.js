@@ -1,9 +1,24 @@
-const USERNAME = /^[a-z0-9._-]{3,40}$/;
+import {
+  ACCOUNT_NAME_MAX,
+  USERNAME_MAX,
+  USERNAME_MIN,
+  USERNAME_PATTERN,
+} from "./constants.js";
+import {
+  ACCOUNT_NAME_MESSAGE,
+  hasMinLetters,
+  PASSWORD_RULES_MESSAGE,
+  passwordProblem,
+  USERNAME_MESSAGE,
+} from "./validation.js";
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Stock movements recorded before backend sign-in stored these browser-only ids.
 // Used only to show who recorded those movements, never for access decisions.
 const LEGACY_MOVEMENT_USERNAMES = { "admin-1": "admin", "user-1": "employee" };
+
+export { PASSWORD_RULES_MESSAGE };
 
 export function accountFormFor(account) {
   return {
@@ -15,25 +30,37 @@ export function accountFormFor(account) {
   };
 }
 
-function passwordProblem(password) {
-  if (typeof password !== "string" || password.length < 8) return "Password must be at least 8 characters.";
-  if (new TextEncoder().encode(password).length > 72) return "Password must be 72 bytes or fewer.";
-  return "";
+export function validateAccountFields(form, mode) {
+  const errors = {};
+  if (mode === "password") {
+    const problem = passwordProblem(form.password);
+    if (problem) errors.password = problem;
+    return errors;
+  }
+
+  const name = form.name.trim();
+  const username = form.username.trim();
+  const email = form.email.trim().toLowerCase();
+
+  if (!name) errors.name = "Name is required.";
+  else if (name.length > ACCOUNT_NAME_MAX || !hasMinLetters(name, 3)) errors.name = ACCOUNT_NAME_MESSAGE;
+
+  if (!EMAIL.test(email) || email.length > 254) errors.email = "Enter a valid email address.";
+
+  if (!USERNAME_PATTERN.test(username)) errors.username = USERNAME_MESSAGE;
+  else if (username.length < USERNAME_MIN || username.length > USERNAME_MAX) errors.username = USERNAME_MESSAGE;
+
+  if (mode === "create") {
+    const problem = passwordProblem(form.password);
+    if (problem) errors.password = problem;
+  }
+
+  return errors;
 }
 
 export function validateAccountForm(form, mode) {
-  if (mode === "password") return passwordProblem(form.password);
-  const name = form.name.trim();
-  const username = form.username.trim().toLowerCase();
-  const email = form.email.trim().toLowerCase();
-  if (!name) return "Name is required.";
-  if (name.length > 100) return "Name must be 100 characters or fewer.";
-  if (!EMAIL.test(email) || email.length > 254) return "Enter a valid email address.";
-  if (!USERNAME.test(username)) {
-    return "Username must be 3 to 40 characters: letters, numbers, dots, dashes, or underscores.";
-  }
-  if (mode === "create") return passwordProblem(form.password);
-  return "";
+  const errors = validateAccountFields(form, mode);
+  return Object.values(errors)[0] || "";
 }
 
 export function createPayload(form) {

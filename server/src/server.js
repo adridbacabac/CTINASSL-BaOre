@@ -1,5 +1,6 @@
 import { loadEnv } from "./config/env.js";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
+import { ensureIndexes } from "./config/indexes.js";
 import { createApp } from "./app.js";
 
 const env = loadEnv();
@@ -43,6 +44,7 @@ process.once("SIGTERM", () => {
 
 try {
   await connectDatabase(env.mongodbUri);
+  await ensureIndexes();
   httpServer = app.listen(env.port, "127.0.0.1");
   await new Promise((resolve, reject) => {
     httpServer.once("listening", resolve);

@@ -37,7 +37,7 @@ const PRODUCT_FIELDS = [
 const newProduct = {
   name: "  Glow Serum  ",
   category: "Skincare",
-  sku: " skn-100 ",
+  sku: " SKN-100 ",
   brand: "Ba'Oré",
   shade: "Clear",
   quantity: 12,
@@ -233,19 +233,20 @@ describe("product API", { concurrency: 1 }, () => {
       assert.equal(movement.direction, undefined);
     });
 
-    test("applies brand and shade defaults and skips the movement for zero or omitted quantity", async () => {
+    test("locks brand to Ba'Oré and skips the movement for zero or omitted quantity", async () => {
       const cookie = cookieFor(admin);
       const zero = await request(app).post("/api/products").set("Cookie", cookie)
-        .send({ name: "Brush Set", category: "Tools & Brushes", sku: "TLS-001", quantity: 0, price: 1299.99 });
+        .send({ name: "Brush Set", category: "Tools & Brushes", sku: "TAB-001", shade: "Natural", quantity: 0, price: 1299.99 });
       assert.equal(zero.status, 201);
       assert.equal(zero.body.product.brand, "Ba'Oré");
-      assert.equal(zero.body.product.shade, "");
+      assert.equal(zero.body.product.shade, "Natural");
       assert.equal(zero.body.product.stockStatus, "out_of_stock");
 
       const omitted = await request(app).post("/api/products").set("Cookie", cookie)
-        .send({ name: "Sponge", category: "Tools & Brushes", sku: "TLS-002", price: 99 });
+        .send({ name: "Sponge", category: "Tools & Brushes", sku: "TAB-002", shade: "Ivory Soft", price: 99 });
       assert.equal(omitted.status, 201);
       assert.equal(omitted.body.product.quantity, 0);
+      assert.equal(omitted.body.product.brand, "Ba'Oré");
       assert.equal(await StockMovement.countDocuments(), 0);
     });
 
@@ -254,18 +255,30 @@ describe("product API", { concurrency: 1 }, () => {
       const cases = [
         [{ ...newProduct, name: undefined }, "Product name is required."],
         [{ ...newProduct, name: "   " }, "Product name is required."],
+        [{ ...newProduct, name: "." }, /3 letters/],
+        [{ ...newProduct, name: "Ab" }, /3 letters/],
+        [{ ...newProduct, shade: undefined }, /Shade \/ color/],
+        [{ ...newProduct, shade: "." }, /3 letters/],
         [{ ...newProduct, sku: undefined }, "SKU is required."],
         [{ ...newProduct, sku: "  " }, "SKU is required."],
+        [{ ...newProduct, sku: "SKN100" }, /SKU must look like/],
+        [{ ...newProduct, sku: "SKN-1" }, /SKU must look like/],
+        [{ ...newProduct, sku: "SKN-1234" }, /SKU must look like/],
+        [{ ...newProduct, sku: "skn-100" }, /SKU must look like/],
+        [{ ...newProduct, sku: "FAC-100" }, /prefix must match/],
+        [{ ...newProduct, brand: "Other Brand" }, /Ba'Oré/],
         [{ ...newProduct, category: undefined }, /Category must be one of/],
         [{ ...newProduct, category: "Hair" }, /Category must be one of/],
         [{ ...newProduct, price: undefined }, /Price must be/],
-        [{ ...newProduct, quantity: -1 }, "Quantity must be a nonnegative whole number."],
-        [{ ...newProduct, quantity: 1.5 }, "Quantity must be a nonnegative whole number."],
-        [{ ...newProduct, quantity: "5" }, "Quantity must be a nonnegative whole number."],
-        [{ ...newProduct, quantity: 1e20 }, "Quantity must be a nonnegative whole number."],
+        [{ ...newProduct, quantity: -1 }, /Quantity must be a whole number/],
+        [{ ...newProduct, quantity: 1.5 }, /Quantity must be a whole number/],
+        [{ ...newProduct, quantity: "5" }, /Quantity must be a whole number/],
+        [{ ...newProduct, quantity: 1e20 }, /Quantity must be a whole number/],
+        [{ ...newProduct, quantity: 100_000 }, /Quantity must be a whole number/],
         [{ ...newProduct, price: -1 }, /Price must be/],
         [{ ...newProduct, price: 10.999 }, /Price must be/],
         [{ ...newProduct, price: "10" }, /Price must be/],
+        [{ ...newProduct, price: 10_000.01 }, /Price must be/],
         [{ ...newProduct, stockStatus: "in_stock" }, "Invalid request."],
         [{ ...newProduct, _id: String(new mongoose.Types.ObjectId()) }, "Invalid request."],
       ];
@@ -275,6 +288,12 @@ describe("product API", { concurrency: 1 }, () => {
         if (message instanceof RegExp) assert.match(response.body.error, message);
         else assert.equal(response.body.error, message);
       }
+      const atCeiling = await request(app).post("/api/products").set("Cookie", cookie)
+        .send({ ...newProduct, sku: "SKN-999", price: 10_000, quantity: 0 });
+      assert.equal(atCeiling.status, 201);
+      assert.equal(atCeiling.body.product.price, 10_000);
+      await Product.deleteOne({ sku: "SKN-999" });
+
       const array = await request(app).post("/api/products").set("Cookie", cookie).send([newProduct]);
       assert.equal(array.status, 400);
       const malformed = await request(app).post("/api/products").set("Cookie", cookie)
@@ -284,9 +303,9 @@ describe("product API", { concurrency: 1 }, () => {
       assert.equal(await StockMovement.countDocuments(), 0);
     });
 
-    test("duplicate SKUs return 409 regardless of case", async () => {
+    test("duplicate SKUs return 409", async () => {
       const response = await request(app).post("/api/products").set("Cookie", cookieFor(admin))
-        .send({ ...newProduct, sku: " lip-001 " });
+        .send({ ...newProduct, category: "Lips", sku: "LIP-001", shade: "Rosewood" });
       assert.equal(response.status, 409);
       assert.deepEqual(response.body, { error: "That SKU is already in use." });
       assert.equal(await Product.countDocuments({ sku: "LIP-001" }), 1);
@@ -322,11 +341,11 @@ describe("product API", { concurrency: 1 }, () => {
   describe("editing", () => {
     test("admin edits permitted fields without touching quantity", async () => {
       const response = await request(app).patch(`/api/products/${lipstick._id}`).set("Cookie", cookieFor(admin))
-        .send({ name: " Velvet Lipstick ", category: "Lips", sku: "lip-010", brand: "Ba'Oré Pro", shade: "Ruby", price: 425.75 });
+        .send({ name: " Velvet Lipstick ", category: "Lips", sku: "LIP-010", shade: "Ruby", price: 425.75 });
       assert.equal(response.status, 200);
       assert.equal(response.body.product.name, "Velvet Lipstick");
       assert.equal(response.body.product.sku, "LIP-010");
-      assert.equal(response.body.product.brand, "Ba'Oré Pro");
+      assert.equal(response.body.product.brand, "Ba'Oré");
       assert.equal(response.body.product.shade, "Ruby");
       assert.equal(response.body.product.price, 425.75);
       assert.equal(response.body.product.quantity, 28);
@@ -351,21 +370,30 @@ describe("product API", { concurrency: 1 }, () => {
 
     test("rejects duplicate SKUs, missing products, bad ids, and invalid values", async () => {
       const cookie = cookieFor(admin);
-      const duplicate = await request(app).patch(`/api/products/${lipstick._id}`).set("Cookie", cookie).send({ sku: "chk-003" });
-      assert.equal(duplicate.status, 409);
-      assert.deepEqual(duplicate.body, { error: "That SKU is already in use." });
+      const duplicate = await request(app).patch(`/api/products/${lipstick._id}`).set("Cookie", cookie).send({ sku: "CHK-003" });
+      assert.equal(duplicate.status, 400);
+      assert.match(duplicate.body.error, /prefix must match/);
 
-      const sameSku = await request(app).patch(`/api/products/${lipstick._id}`).set("Cookie", cookie).send({ sku: "lip-001" });
+      const taken = await request(app).patch(`/api/products/${lipstick._id}`).set("Cookie", cookie)
+        .send({ category: "Cheeks", sku: "CHK-003" });
+      assert.equal(taken.status, 409);
+      assert.deepEqual(taken.body, { error: "That SKU is already in use." });
+
+      const sameSku = await request(app).patch(`/api/products/${lipstick._id}`).set("Cookie", cookie).send({ sku: "LIP-001" });
       assert.equal(sameSku.status, 200);
 
       const checks = [
-        [`/api/products/${new mongoose.Types.ObjectId()}`, { name: "X" }, 404, "Product not found."],
-        ["/api/products/not-an-id", { name: "X" }, 400, "Invalid product id."],
+        [`/api/products/${new mongoose.Types.ObjectId()}`, { name: "Valid Name" }, 404, "Product not found."],
+        ["/api/products/not-an-id", { name: "Valid Name" }, 400, "Invalid product id."],
         [`/api/products/${lipstick._id}`, {}, 400, "Send at least one field to update."],
         [`/api/products/${lipstick._id}`, { name: "" }, 400, "Product name is required."],
+        [`/api/products/${lipstick._id}`, { name: "." }, 400, /3 letters/],
+        [`/api/products/${lipstick._id}`, { brand: "Other" }, 400, /Ba'Oré/],
         [`/api/products/${lipstick._id}`, { category: "Hair" }, 400, /Category must be one of/],
+        [`/api/products/${lipstick._id}`, { category: "Face" }, 400, /prefix must match/],
         [`/api/products/${lipstick._id}`, { price: -5 }, 400, /Price must be/],
         [`/api/products/${lipstick._id}`, { price: 1.234 }, 400, /Price must be/],
+        [`/api/products/${lipstick._id}`, { price: 10_000.01 }, 400, /Price must be/],
         [`/api/products/${lipstick._id}`, { stockStatus: "out_of_stock" }, 400, "Invalid request."],
       ];
       for (const [path, body, status, message] of checks) {

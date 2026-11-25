@@ -86,11 +86,16 @@ async function guardRevision() {
   return (await AdminGuard.findById(ADMIN_GUARD_ID).lean()).revision;
 }
 
+const STRONG_PASSWORD = "TestOnly#Pass1";
+const STRONG_PASSWORD_TWO = "TestOnly#Pass2";
+const STRONG_RESET = "TestOnly#Reset1";
+const STRONG_ADMIN_RESET = "TestOnly#Admin9";
+
 const newEmployee = {
   name: "  New Staff  ",
-  username: "  New.Staff ",
+  username: "  New_Staff ",
   email: " New.Staff@Baore.com ",
-  password: "test-only-new-password",
+  password: STRONG_PASSWORD,
   role: "user",
 };
 
@@ -147,20 +152,20 @@ describe("account management API", { concurrency: 1 }, () => {
     const created = await request(app).post("/api/users").set("Cookie", cookie).send(newEmployee);
     assert.equal(created.status, 201);
     assert.equal(created.body.user.name, "New Staff");
-    assert.equal(created.body.user.username, "new.staff");
+    assert.equal(created.body.user.username, "new_staff");
     assert.equal(created.body.user.email, "new.staff@baore.com");
     assert.equal(created.body.user.role, "user");
     assertNoHash(created);
 
     const stored = await User.findById(created.body.user.id).select("+passwordHash");
-    assert.equal(await bcrypt.compare("test-only-new-password", stored.passwordHash), true);
+    assert.equal(await bcrypt.compare(STRONG_PASSWORD, stored.passwordHash), true);
     assert.equal(bcrypt.getRounds(stored.passwordHash), 4);
 
     const createdAdmin = await request(app).post("/api/users").set("Cookie", cookie).send({
       name: "Second Admin",
       username: "second",
       email: "second@baore.com",
-      password: "test-only-second-password",
+      password: STRONG_PASSWORD_TWO,
       role: "admin",
     });
     assert.equal(createdAdmin.status, 201);
@@ -168,7 +173,7 @@ describe("account management API", { concurrency: 1 }, () => {
     assert.equal(await User.countDocuments({ role: "admin" }), 2);
     assert.equal(await guardRevision(), before + 2);
 
-    const login = await request(app).post("/api/auth/login").send({ username: "NEW.STAFF", password: "test-only-new-password" });
+    const login = await request(app).post("/api/auth/login").send({ username: "NEW_STAFF", password: STRONG_PASSWORD });
     assert.equal(login.status, 200);
     assert.equal(login.body.user.role, "user");
   });
@@ -180,6 +185,11 @@ describe("account management API", { concurrency: 1 }, () => {
     assert.equal(duplicateUsername.status, 409);
     assert.deepEqual(duplicateUsername.body, { error: "That username is already in use." });
 
+    const duplicateUsernameCase = await request(app).post("/api/users").set("Cookie", cookie)
+      .send({ ...newEmployee, username: "Employee" });
+    assert.equal(duplicateUsernameCase.status, 409);
+    assert.deepEqual(duplicateUsernameCase.body, { error: "That username is already in use." });
+
     const duplicateEmail = await request(app).post("/api/users").set("Cookie", cookie)
       .send({ ...newEmployee, email: "USER@baore.com" });
     assert.equal(duplicateEmail.status, 409);
@@ -189,7 +199,17 @@ describe("account management API", { concurrency: 1 }, () => {
       [{ ...newEmployee, role: "employee" }, "Role must be admin or user."],
       [{ ...newEmployee, email: "not-an-email" }, "Enter a valid email address."],
       [{ ...newEmployee, username: "a b" }, /Username must be/],
+      [{ ...newEmployee, username: "user-name" }, /Username must be/],
+      [{ ...newEmployee, username: ".user" }, /Username must be/],
+      [{ ...newEmployee, username: "12abc" }, /Username must be/],
+      [{ ...newEmployee, username: "--" }, /Username must be/],
+      [{ ...newEmployee, name: "." }, /3 letters/],
+      [{ ...newEmployee, name: "Ab" }, /3 letters/],
       [{ ...newEmployee, password: "short" }, "Password must be at least 8 characters."],
+      [{ ...newEmployee, password: "alllowercase1!" }, /uppercase/],
+      [{ ...newEmployee, password: "ALLUPPERCASE1!" }, /lowercase/],
+      [{ ...newEmployee, password: "NoNumber!" }, /number/],
+      [{ ...newEmployee, password: "NoSpecial1" }, /special character/],
       [{ ...newEmployee, password: "é".repeat(40) }, "Password must be 72 bytes or fewer."],
       [{ ...newEmployee, name: "   " }, "Name is required."],
       [{ ...newEmployee, passwordHash: "x" }, "Invalid request."],
@@ -234,14 +254,17 @@ describe("account management API", { concurrency: 1 }, () => {
     const checks = [
       [`/api/users/not-an-id`, { name: "X" }, 400, "Invalid account id."],
       [`/api/users/${employee._id}`, {}, 400, "Send at least one field to update."],
-      [`/api/users/${employee._id}`, { password: "test-only-new-password" }, 400, "Invalid request."],
+      [`/api/users/${employee._id}`, { password: STRONG_PASSWORD }, 400, "Invalid request."],
       [`/api/users/${employee._id}`, { role: "owner" }, 400, "Role must be admin or user."],
-      [`/api/users/${new mongoose.Types.ObjectId()}`, { name: "X" }, 404, "Account not found."],
+      [`/api/users/${employee._id}`, { name: "." }, 400, /3 letters/],
+      [`/api/users/${employee._id}`, { username: "bad-name" }, 400, /Username must be/],
+      [`/api/users/${new mongoose.Types.ObjectId()}`, { name: "Valid Name" }, 404, "Account not found."],
     ];
     for (const [path, body, status, message] of checks) {
       const response = await request(app).patch(path).set("Cookie", cookie).send(body);
       assert.equal(response.status, status, path);
-      assert.equal(response.body.error, message);
+      if (message instanceof RegExp) assert.match(response.body.error, message);
+      else assert.equal(response.body.error, message);
     }
   });
 
@@ -312,15 +335,15 @@ describe("account management API", { concurrency: 1 }, () => {
   test("resets a password with bcrypt and signs out that account's sessions", async () => {
     const employeeCookie = cookieFor(employee);
     const reset = await request(app).patch(`/api/users/${employee._id}/password`)
-      .set("Cookie", cookieFor(admin)).send({ password: "test-only-reset-password" });
+      .set("Cookie", cookieFor(admin)).send({ password: STRONG_RESET });
     assert.equal(reset.status, 200);
     assert.equal(reset.body.user.id, String(employee._id));
     assertNoHash(reset);
-    assert.equal(JSON.stringify(reset.body).includes("test-only-reset-password"), false);
+    assert.equal(JSON.stringify(reset.body).includes(STRONG_RESET), false);
     assert.equal(cookieFromResponse(reset), null);
 
     const stored = await User.findById(employee._id).select("+passwordHash");
-    assert.equal(await bcrypt.compare("test-only-reset-password", stored.passwordHash), true);
+    assert.equal(await bcrypt.compare(STRONG_RESET, stored.passwordHash), true);
     assert.equal(await bcrypt.compare("test-only-employee-password", stored.passwordHash), false);
     assert.equal(bcrypt.getRounds(stored.passwordHash), 4);
     assert.equal(stored.sessionVersion, 1);
@@ -332,7 +355,7 @@ describe("account management API", { concurrency: 1 }, () => {
       .send({ username: "employee", password: "test-only-employee-password" });
     assert.equal(oldPassword.status, 401);
     const newLogin = await request(app).post("/api/auth/login")
-      .send({ username: "employee", password: "test-only-reset-password" });
+      .send({ username: "employee", password: STRONG_RESET });
     assert.equal(newLogin.status, 200);
     const fresh = await request(app).get("/api/auth/me").set("Cookie", cookieFromResponse(newLogin));
     assert.equal(fresh.status, 200);
@@ -341,14 +364,14 @@ describe("account management API", { concurrency: 1 }, () => {
       .set("Cookie", cookieFor(admin)).send({ password: "short" });
     assert.equal(invalid.status, 400);
     const missing = await request(app).patch(`/api/users/${new mongoose.Types.ObjectId()}/password`)
-      .set("Cookie", cookieFor(admin)).send({ password: "test-only-reset-password" });
+      .set("Cookie", cookieFor(admin)).send({ password: STRONG_RESET });
     assert.equal(missing.status, 404);
   });
 
   test("an admin resetting their own password keeps the current session only", async () => {
     const oldCookie = cookieFor(admin);
     const reset = await request(app).patch(`/api/users/${admin._id}/password`)
-      .set("Cookie", oldCookie).send({ password: "test-only-admin-reset" });
+      .set("Cookie", oldCookie).send({ password: STRONG_ADMIN_RESET });
     assert.equal(reset.status, 200);
     const newCookie = cookieFromResponse(reset);
     assert.ok(newCookie);
@@ -407,7 +430,7 @@ describe("account management API", { concurrency: 1 }, () => {
         name: `Admin ${name}`,
         username: name,
         email: `${name}@baore.com`,
-        password: "test-only-other-password",
+        password: STRONG_PASSWORD_TWO,
         role: "admin",
       })
     )));
@@ -419,7 +442,7 @@ describe("account management API", { concurrency: 1 }, () => {
     )));
     const statuses = duplicates.map((response) => response.status).sort();
     assert.deepEqual(statuses, [201, 409, 409]);
-    assert.equal(await User.countDocuments({ username: "new.staff" }), 1);
+    assert.equal(await User.countDocuments({ username: "new_staff" }), 1);
   });
 
   test("a missing admin guard stops account changes without creating the guard", async () => {

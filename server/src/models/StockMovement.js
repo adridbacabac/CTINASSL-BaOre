@@ -1,5 +1,11 @@
 import mongoose from "mongoose";
-import { ADJUSTMENT_DIRECTIONS, MOVEMENT_TYPES } from "./constants.js";
+import {
+  ADJUSTMENT_DIRECTIONS,
+  MAX_MOVEMENT_NOTE,
+  MAX_MOVEMENT_QUANTITY,
+  MAX_PRODUCT_QUANTITY,
+  MOVEMENT_TYPES,
+} from "./constants.js";
 import { isNonnegativeInteger, isPositiveInteger } from "./validators.js";
 
 const stockMovementSchema = new mongoose.Schema(
@@ -10,9 +16,11 @@ const stockMovementSchema = new mongoose.Schema(
     quantity: {
       type: Number,
       required: true,
+      min: 1,
+      max: MAX_MOVEMENT_QUANTITY,
       validate: {
-        validator: isPositiveInteger,
-        message: "Movement quantity must be a positive integer.",
+        validator: (value) => isPositiveInteger(value) && value <= MAX_MOVEMENT_QUANTITY,
+        message: `Movement quantity must be a whole number from 1 to ${MAX_MOVEMENT_QUANTITY}.`,
       },
     },
     direction: {
@@ -31,27 +39,29 @@ const stockMovementSchema = new mongoose.Schema(
         message: "Direction is required for adjustments and must be omitted for other movement types.",
       },
     },
-    note: { type: String, trim: true },
+    note: { type: String, trim: true, maxlength: MAX_MOVEMENT_NOTE },
     quantityBefore: {
       type: Number,
       required: true,
       min: 0,
+      max: MAX_PRODUCT_QUANTITY,
       validate: {
-        validator: isNonnegativeInteger,
-        message: "quantityBefore must be a nonnegative integer.",
+        validator: (value) => isNonnegativeInteger(value) && value <= MAX_PRODUCT_QUANTITY,
+        message: "quantityBefore must be a nonnegative integer within the stock ceiling.",
       },
     },
     quantityAfter: {
       type: Number,
       required: true,
       min: 0,
+      max: MAX_PRODUCT_QUANTITY,
       validate: {
-        validator: isNonnegativeInteger,
-        message: "quantityAfter must be a nonnegative integer.",
+        validator: (value) => isNonnegativeInteger(value) && value <= MAX_PRODUCT_QUANTITY,
+        message: "quantityAfter must be a nonnegative integer within the stock ceiling.",
       },
     },
-    productName: { type: String, required: true, trim: true },
-    sku: { type: String, required: true, trim: true, uppercase: true },
+    productName: { type: String, required: true, trim: true, maxlength: 120 },
+    sku: { type: String, required: true, trim: true, uppercase: true, maxlength: 40 },
   },
   {
     collection: "stockMovements",

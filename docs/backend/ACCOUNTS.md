@@ -37,10 +37,10 @@ Bodies are parsed with strict Zod schemas before any database call. Unknown fiel
 
 | Field | Rule |
 |---|---|
-| `name` | Trimmed, 1 to 100 characters |
-| `username` | Trimmed and lowercased, 3 to 40 characters of `a-z`, `0-9`, `.`, `_`, `-` |
+| `name` | Trimmed; at least 3 letters; max 100 characters. Punctuation-only values are rejected. |
+| `username` | Trimmed and lowercased for storage. Must be 3–20 characters, start with a letter, and use only letters, numbers, and `_` (no spaces, dots, or hyphens). |
 | `email` | Trimmed and lowercased, at most 254 characters, `name@domain.tld` shape |
-| `password` | 8 characters or more and at most 72 UTF-8 bytes. Not trimmed. |
+| `password` | Create and reset only. At least 8 characters, at most 72 UTF-8 bytes, with uppercase, lowercase, a number, and one of `! @ # $ % ^ & * _ -`. Not trimmed. Existing weaker hashes still work for login until reset. |
 | `role` | `admin` or `user`. There is no `employee` role. |
 
 `PATCH /api/users/:id` needs at least one field. An `:id` that is not a 24-character hex ObjectId returns `400` with `Invalid account id.` An unknown id returns `404` with `Account not found.`
@@ -67,13 +67,13 @@ The caller cannot delete their own account (`403` `You cannot delete your own ac
 
 ## Password reset
 
-`PATCH /api/users/:id/password` stores a new bcrypt hash and increments the account's `sessionVersion`. Session tokens carry that version in the `sv` claim, and `requireAuth` rejects a token whose version no longer matches the database. Every existing session for that account ends on its next request with `401`.
+`PATCH /api/users/:id/password` runs inside `runAdminMembershipChange` (same guard and admin re-check as create/update/delete). It stores a new bcrypt hash and increments the account's `sessionVersion`. Session tokens carry that version in the `sv` claim, and `requireAuth` rejects a token whose version no longer matches the database. Every existing session for that account ends on its next request with `401`.
 
 When an admin resets their own password, the response sets a new cookie for the current browser, so that session continues. Other sessions for the same account end.
 
 Tokens issued before this change have no `sv` claim and match accounts with no `sessionVersion`. Both count as version 0, so existing sessions keep working until a reset.
 
-Changing a role or deleting an account also applies on the next request, because `requireAuth` reloads the account from MongoDB each time.
+Changing a role or deleting an account also applies on the next request, because `requireAuth` reloads the account from MongoDB each time. Logout also increments `sessionVersion` when a valid cookie is present.
 
 ## Frontend
 
@@ -83,7 +83,6 @@ The Team page loads accounts only for an admin session. A `401` from an account 
 
 ## Limitations
 
-- Password reset is the only action that ends existing sessions early. A deleted or demoted account loses access on its next request, but a reset is needed to cut off a stolen cookie for an account that keeps its role.
+- Logout and password reset end sessions early via `sessionVersion`. A deleted or demoted account loses access on its next request.
 - Every account write waits on the guard document, not only admin changes. This keeps the rules in one place and is not a concern at store scale.
-- Stock movements still live in browser storage. Movements recorded with the old browser ids `admin-1` and `user-1` are shown under the `admin` and `employee` usernames. Movements from other browser-only accounts show `Unknown`.
 - There is no self-service password change and no email verification.

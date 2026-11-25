@@ -1,10 +1,13 @@
 import { HttpError } from "../http/errors.js";
+import { MAX_PRODUCT_PRICE, MAX_PRODUCT_QUANTITY, PRODUCT_BRAND } from "../models/constants.js";
 import { Product, deriveStockStatus } from "../models/Product.js";
 import { StockMovement } from "../models/StockMovement.js";
+import { BRAND_MESSAGE, SKU_CATEGORY_MESSAGE, skuMatchesCategory } from "../validation/fieldRules.js";
 import { runTransaction } from "./transaction.js";
 
 const NOT_FOUND = "Product not found.";
 const DUPLICATE_SKU = "That SKU is already in use.";
+const QUANTITY_EDIT_MESSAGE = "Quantity cannot be edited here. Record a stock movement to change it.";
 export const OPENING_STOCK_NOTE = "Opening stock";
 
 function isoDate(value) {
@@ -65,9 +68,22 @@ export async function getProduct(id) {
 }
 
 export async function createProduct(input, { actorId }) {
+  if (input.quantity > MAX_PRODUCT_QUANTITY) {
+    throw new HttpError(400, `Quantity must be at most ${MAX_PRODUCT_QUANTITY}.`);
+  }
+  if (input.price > MAX_PRODUCT_PRICE) {
+    throw new HttpError(400, `Price must be at most ${MAX_PRODUCT_PRICE}.`);
+  }
+  if (input.brand !== undefined && input.brand !== PRODUCT_BRAND) {
+    throw new HttpError(400, BRAND_MESSAGE);
+  }
+  if (!skuMatchesCategory(input.sku, input.category)) {
+    throw new HttpError(400, SKU_CATEGORY_MESSAGE);
+  }
+  const record = { ...input, brand: PRODUCT_BRAND };
   return rethrowDuplicate(() => runTransaction(async (session) => {
-    await assertSkuAvailable(input.sku, null, session);
-    const [product] = await Product.create([input], { session, ordered: true });
+    await assertSkuAvailable(record.sku, null, session);
+    const [product] = await Product.create([record], { session, ordered: true });
     if (product.quantity > 0) {
       await StockMovement.create([{
         productId: product._id,
@@ -86,11 +102,32 @@ export async function createProduct(input, { actorId }) {
 }
 
 export async function updateProduct(id, changes) {
+  if (changes && Object.hasOwn(changes, "quantity")) {
+    throw new HttpError(400, QUANTITY_EDIT_MESSAGE);
+  }
+  if (changes?.price !== undefined && changes.price > MAX_PRODUCT_PRICE) {
+    throw new HttpError(400, `Price must be at most ${MAX_PRODUCT_PRICE}.`);
+  }
+  if (changes?.brand !== undefined && changes.brand !== PRODUCT_BRAND) {
+    throw new HttpError(400, BRAND_MESSAGE);
+  }
   return rethrowDuplicate(async () => {
+    const existing = await Product.findById(id);
+    if (!existing) throw new HttpError(404, NOT_FOUND);
+
+    const nextSku = changes.sku !== undefined ? changes.sku : existing.sku;
+    const nextCategory = changes.category !== undefined ? changes.category : existing.category;
+    if (!skuMatchesCategory(nextSku, nextCategory)) {
+      throw new HttpError(400, SKU_CATEGORY_MESSAGE);
+    }
     if (changes.sku !== undefined) await assertSkuAvailable(changes.sku, id);
+
+    const $set = { ...changes };
+    if (Object.hasOwn($set, "brand")) $set.brand = PRODUCT_BRAND;
+
     const product = await Product.findOneAndUpdate(
       { _id: id },
-      { $set: changes },
+      { $set },
       { new: true, runValidators: true },
     );
     if (!product) throw new HttpError(404, NOT_FOUND);

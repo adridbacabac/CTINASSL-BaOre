@@ -5,8 +5,10 @@ import {
   authCookieOptions,
   clearAuthCookieOptions,
   publicUser,
+  readAuthCookie,
   sessionVersionOf,
   signAuthToken,
+  verifyAuthToken,
 } from "../auth/session.js";
 import { HttpError } from "../http/errors.js";
 import { User } from "../models/User.js";
@@ -49,7 +51,19 @@ export function createAuthController(env) {
       res.json({ user: publicUser(user) });
     },
 
-    logout(req, res) {
+    async logout(req, res) {
+      const token = readAuthCookie(req);
+      if (token) {
+        try {
+          const { userId, sessionVersion } = verifyAuthToken(token, env);
+          const user = await User.findById(userId);
+          if (user && sessionVersionOf(user) === sessionVersion) {
+            await User.updateOne({ _id: user._id }, { $inc: { sessionVersion: 1 } });
+          }
+        } catch {
+          // Invalid or expired tokens still clear the cookie below.
+        }
+      }
       res.clearCookie(AUTH_COOKIE_NAME, clearAuthCookieOptions(env));
       res.json({ message: "Logged out." });
     },

@@ -111,7 +111,7 @@ export async function logoutRequest(dependencies) {
 
 const UNEXPECTED_RESPONSE = "The store server sent an unexpected response.";
 
-function failedAccountRequest(result) {
+function failedApiRequest(result) {
   return { ok: false, status: result.status, error: result.error };
 }
 
@@ -121,7 +121,7 @@ function accountPath(id) {
 
 async function singleAccountRequest(path, options, dependencies) {
   const result = await requestJson(path, options, dependencies);
-  if (!result.ok) return failedAccountRequest(result);
+  if (!result.ok) return failedApiRequest(result);
   const account = normalizeAccount(result.payload?.user);
   if (!account) return { ok: false, status: result.status, error: UNEXPECTED_RESPONSE };
   return { ok: true, status: result.status, account };
@@ -129,7 +129,7 @@ async function singleAccountRequest(path, options, dependencies) {
 
 export async function listAccountsRequest(dependencies) {
   const result = await requestJson("/api/users", {}, dependencies);
-  if (!result.ok) return failedAccountRequest(result);
+  if (!result.ok) return failedApiRequest(result);
   const raw = result.payload?.users;
   const accounts = Array.isArray(raw) ? raw.map(normalizeAccount) : null;
   if (!accounts || accounts.some((account) => !account)) {
@@ -152,7 +152,7 @@ export function resetAccountPasswordRequest(id, password, dependencies) {
 
 export async function deleteAccountRequest(id, dependencies) {
   const result = await requestJson(accountPath(id), { method: "DELETE" }, dependencies);
-  if (!result.ok) return failedAccountRequest(result);
+  if (!result.ok) return failedApiRequest(result);
   return { ok: true, status: result.status };
 }
 
@@ -162,7 +162,7 @@ function productPath(id) {
 
 async function singleProductRequest(path, options, dependencies) {
   const result = await requestJson(path, options, dependencies);
-  if (!result.ok) return failedAccountRequest(result);
+  if (!result.ok) return failedApiRequest(result);
   const product = normalizeProduct(result.payload?.product);
   if (!product) return { ok: false, status: result.status, error: UNEXPECTED_RESPONSE };
   return { ok: true, status: result.status, product };
@@ -170,7 +170,7 @@ async function singleProductRequest(path, options, dependencies) {
 
 export async function listProductsRequest(dependencies) {
   const result = await requestJson("/api/products", {}, dependencies);
-  if (!result.ok) return failedAccountRequest(result);
+  if (!result.ok) return failedApiRequest(result);
   const raw = result.payload?.products;
   const products = Array.isArray(raw) ? raw.map(normalizeProduct) : null;
   if (!products || products.some((product) => !product)) {
@@ -189,13 +189,13 @@ export function updateProductRequest(id, changes, dependencies) {
 
 export async function deleteProductRequest(id, dependencies) {
   const result = await requestJson(productPath(id), { method: "DELETE" }, dependencies);
-  if (!result.ok) return failedAccountRequest(result);
+  if (!result.ok) return failedApiRequest(result);
   return { ok: true, status: result.status };
 }
 
 async function movementListRequest(path, dependencies) {
   const result = await requestJson(path, {}, dependencies);
-  if (!result.ok) return failedAccountRequest(result);
+  if (!result.ok) return failedApiRequest(result);
   const raw = result.payload?.movements;
   const movements = Array.isArray(raw) ? raw.map(normalizeMovement) : null;
   if (!movements || movements.some((movement) => !movement)) {
@@ -214,7 +214,7 @@ export function listMyMovementsRequest(dependencies) {
 
 export async function recordMovementRequest(input, dependencies) {
   const result = await requestJson("/api/movements", { method: "POST", body: input }, dependencies);
-  if (!result.ok) return failedAccountRequest(result);
+  if (!result.ok) return failedApiRequest(result);
   const movement = normalizeMovement(result.payload?.movement);
   if (!movement) return { ok: false, status: result.status, error: UNEXPECTED_RESPONSE };
   return { ok: true, status: result.status, movement };

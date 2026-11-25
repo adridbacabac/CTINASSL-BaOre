@@ -109,12 +109,19 @@ describe("account API client", () => {
 
 describe("account management logic", () => {
   test("validates forms like the backend", () => {
-    const form = { name: "New Staff", username: "new.staff", email: "new@baore.com", password: "long-enough", role: "user" };
+    const form = { name: "New Staff", username: "new_staff", email: "new@baore.com", password: "TestOnly#Pass1", role: "user" };
     assert.equal(validateAccountForm(form, "create"), "");
     assert.equal(validateAccountForm({ ...form, name: "  " }, "create"), "Name is required.");
+    assert.match(validateAccountForm({ ...form, name: "." }, "create"), /3 letters/);
     assert.equal(validateAccountForm({ ...form, email: "nope" }, "create"), "Enter a valid email address.");
     assert.match(validateAccountForm({ ...form, username: "a b" }, "create"), /Username must be/);
+    assert.match(validateAccountForm({ ...form, username: "user-name" }, "create"), /Username must be/);
+    assert.match(validateAccountForm({ ...form, username: ".user" }, "create"), /Username must be/);
     assert.equal(validateAccountForm({ ...form, password: "short" }, "create"), "Password must be at least 8 characters.");
+    assert.match(validateAccountForm({ ...form, password: "alllowercase1!" }, "create"), /uppercase/);
+    assert.match(validateAccountForm({ ...form, password: "ALLUPPERCASE1!" }, "create"), /lowercase/);
+    assert.match(validateAccountForm({ ...form, password: "NoNumber!" }, "create"), /number/);
+    assert.match(validateAccountForm({ ...form, password: "NoSpecial1" }, "create"), /special character/);
     assert.equal(validateAccountForm({ ...form, password: "é".repeat(40) }, "create"), "Password must be 72 bytes or fewer.");
     assert.equal(validateAccountForm({ ...form, password: "" }, "edit"), "");
     assert.equal(validateAccountForm({ ...form, password: "short" }, "password"), "Password must be at least 8 characters.");

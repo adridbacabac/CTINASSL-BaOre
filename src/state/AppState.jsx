@@ -28,10 +28,11 @@ import {
   roleLockReason,
   updatePayload,
   upsertAccount,
+  validateAccountFields,
   validateAccountForm,
   visibleMovements,
 } from "../lib/accounts";
-import { emptyProduct, emptyAccount, employeeMovementTypes, adminMovementTypes } from "../lib/constants";
+import { emptyProduct, emptyAccount, employeeMovementTypes, adminMovementTypes, PRODUCT_BRAND } from "../lib/constants";
 import {
   applyMovement,
   createProductPayload,
@@ -41,8 +42,8 @@ import {
   sortProducts,
   updateProductPayload,
   upsertProduct,
-  validateMovementForm,
-  validateProductForm,
+  validateMovementFields,
+  validateProductFields,
 } from "../lib/products";
 import { catalogueTotals, lowStockProducts } from "../lib/stock";
 
@@ -50,19 +51,25 @@ const AppStateContext = createContext(null);
 
 export function AppStateProvider({ children }) {
   const navigate = useNavigate();
+
+  // Catalogue (products + movements)
   const [items, setItems] = useState([]);
   const [productsStatus, setProductsStatus] = useState("idle");
   const [productsError, setProductsError] = useState("");
   const [productPending, setProductPending] = useState(false);
-  const [accounts, setAccounts] = useState([]);
-  const [accountsStatus, setAccountsStatus] = useState("idle");
-  const [accountsError, setAccountsError] = useState("");
-  const [accountPending, setAccountPending] = useState(false);
   const [movements, setMovements] = useState([]);
   const [movementsStatus, setMovementsStatus] = useState("idle");
   const [movementsError, setMovementsError] = useState("");
   const [movementPending, setMovementPending] = useState(false);
   const catalogRequest = useRef(0);
+
+  // Team accounts
+  const [accounts, setAccounts] = useState([]);
+  const [accountsStatus, setAccountsStatus] = useState("idle");
+  const [accountsError, setAccountsError] = useState("");
+  const [accountPending, setAccountPending] = useState(false);
+
+  // Session / login
   const [authStatus, setAuthStatus] = useState("loading");
   const [currentUser, setCurrentUser] = useState(null);
   const [sessionError, setSessionError] = useState("");
@@ -70,14 +77,19 @@ export function AppStateProvider({ children }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
+
+  // UI chrome and modals
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All categories");
   const [productModal, setProductModal] = useState(false);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(emptyProduct);
+  const [productFieldErrors, setProductFieldErrors] = useState({});
   const [movementModal, setMovementModal] = useState(null);
   const [movementForm, setMovementForm] = useState({ type: "sale", quantity: "", note: "", direction: "out" });
+  const [movementFieldErrors, setMovementFieldErrors] = useState({});
   const [accountModal, setAccountModal] = useState(null);
+  const [accountFieldErrors, setAccountFieldErrors] = useState({});
   const [accountForm, setAccountForm] = useState(emptyAccount);
   const [toast, setToast] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -259,18 +271,21 @@ export function AppStateProvider({ children }) {
   function openAddAccount() {
     if (!isAdmin) return;
     setAccountForm(emptyAccount);
+    setAccountFieldErrors({});
     setAccountModal({ mode: "create", account: null });
   }
 
   function openEditAccount(account) {
     if (!isAdmin) return;
     setAccountForm(accountFormFor(account));
+    setAccountFieldErrors({});
     setAccountModal({ mode: "edit", account });
   }
 
   function openResetPassword(account) {
     if (!isAdmin) return;
     setAccountForm({ ...accountFormFor(account), password: "" });
+    setAccountFieldErrors({});
     setAccountModal({ mode: "password", account });
   }
 
@@ -278,9 +293,10 @@ export function AppStateProvider({ children }) {
     event.preventDefault();
     if (!isAdmin || !accountModal || accountPending) return;
     const { mode, account } = accountModal;
-    const problem = validateAccountForm(accountForm, mode);
-    if (problem) {
-      setToast(problem);
+    const fieldErrors = validateAccountFields(accountForm, mode);
+    setAccountFieldErrors(fieldErrors);
+    if (Object.keys(fieldErrors).length > 0) {
+      setToast(validateAccountForm(accountForm, mode));
       return;
     }
 
@@ -321,6 +337,7 @@ export function AppStateProvider({ children }) {
         rememberSession("authenticated", profile);
       }
       setAccountForm(emptyAccount);
+      setAccountFieldErrors({});
       setAccountModal(null);
       setToast(success);
     } finally {
@@ -426,6 +443,7 @@ export function AppStateProvider({ children }) {
     if (!isAdmin || productsStatus !== "ready") return;
     setEditId(null);
     setForm(emptyProduct);
+    setProductFieldErrors({});
     setProductModal(true);
   }
 
@@ -438,9 +456,10 @@ export function AppStateProvider({ children }) {
       sku: item.sku,
       quantity: String(item.quantity),
       price: String(item.price),
-      brand: item.brand,
+      brand: PRODUCT_BRAND,
       shade: item.shade || "",
     });
+    setProductFieldErrors({});
     setProductModal(true);
   }
 
@@ -448,9 +467,10 @@ export function AppStateProvider({ children }) {
     event.preventDefault();
     if (!isAdmin || productPending) return;
     const mode = editId ? "edit" : "create";
-    const problem = validateProductForm(form, mode);
-    if (problem) {
-      setToast(problem);
+    const fieldErrors = validateProductFields(form, mode);
+    setProductFieldErrors(fieldErrors);
+    if (Object.keys(fieldErrors).length > 0) {
+      setToast(Object.values(fieldErrors)[0]);
       return;
     }
     const current = editId ? items.find((product) => product.id === editId) : null;
@@ -482,6 +502,7 @@ export function AppStateProvider({ children }) {
       }
       setForm(emptyProduct);
       setEditId(null);
+      setProductFieldErrors({});
       setProductModal(false);
       setToast(mode === "create" ? "Product added to inventory." : "Product updated.");
     } finally {
@@ -510,6 +531,7 @@ export function AppStateProvider({ children }) {
 
   function openMovement(item) {
     setMovementModal(item);
+    setMovementFieldErrors({});
     setMovementForm({
       type: isAdmin ? "restock" : "stock_out",
       quantity: "",
@@ -521,9 +543,10 @@ export function AppStateProvider({ children }) {
   async function saveMovement(event) {
     event.preventDefault();
     if (!movementModal || !currentUser || movementPending) return;
-    const problem = validateMovementForm(movementForm, movementTypes);
-    if (problem) {
-      setToast(problem);
+    const fieldErrors = validateMovementFields(movementForm, movementTypes);
+    setMovementFieldErrors(fieldErrors);
+    if (Object.keys(fieldErrors).length > 0) {
+      setToast(Object.values(fieldErrors)[0]);
       return;
     }
     const productId = movementModal.id;
@@ -539,6 +562,7 @@ export function AppStateProvider({ children }) {
       setItems((prev) => applyMovement(prev, result.movement));
       setMovements((prev) => [result.movement, ...prev.filter((movement) => movement.id !== result.movement.id)]);
       setMovementsStatus("ready");
+      setMovementFieldErrors({});
       setMovementModal(null);
       setToast("Stock movement saved.");
     } finally {
@@ -576,14 +600,19 @@ export function AppStateProvider({ children }) {
     editId,
     form,
     setForm,
+    productFieldErrors,
+    setProductFieldErrors,
     movementModal,
     setMovementModal,
     movementForm,
     setMovementForm,
+    movementFieldErrors,
+    setMovementFieldErrors,
     accountModal,
     setAccountModal,
     accountForm,
     setAccountForm,
+    accountFieldErrors,
     toast,
     mobileOpen,
     setMobileOpen,

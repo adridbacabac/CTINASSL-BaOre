@@ -297,6 +297,7 @@ describe("authentication api", { concurrency: 1 }, () => {
         username: "admin",
         password: adminPassword,
       });
+      const priorCookie = cookieHeader(login);
       const me = await agent.get("/api/auth/me");
       assert.equal(me.status, 200);
       assert.equal(me.body.user.id, login.body.user.id);
@@ -317,7 +318,21 @@ describe("authentication api", { concurrency: 1 }, () => {
       const afterLogout = await agent.get("/api/auth/me");
       assert.equal(afterLogout.status, 401);
       assert.deepEqual(afterLogout.body, { error: "Authentication required." });
+
+      const reused = await request(app).get("/api/auth/me").set("Cookie", priorCookie);
+      assert.equal(reused.status, 401);
+      const stored = await User.findOne({ username: "admin" });
+      assert.equal(stored.sessionVersion, 1);
     });
+  });
+
+  test("treats a malformed auth cookie as unauthenticated", async () => {
+    const app = createApp(appEnv());
+    const response = await request(app)
+      .get("/api/auth/me")
+      .set("Cookie", `${AUTH_COOKIE_NAME}=%E0%A4%A`);
+    assert.equal(response.status, 401);
+    assert.deepEqual(response.body, { error: "Authentication required." });
   });
 
   test("rejects a missing, invalid, or expired token and a deleted account", async () => {

@@ -113,7 +113,7 @@ Replace `JWT_SECRET` with a private random value of at least 32 characters. For 
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Set `SEED_ADMIN_PASSWORD` and `SEED_EMPLOYEE_PASSWORD` to the initial passwords you want to use for the seeded administrator and employee accounts. Both are required when running the seed command. The seed script hashes them before storing them. Do not use real or shared credentials in a committed file.
+Set `SEED_ADMIN_PASSWORD` and `SEED_EMPLOYEE_PASSWORD` to the initial passwords for the seeded administrator and employee accounts. Both are required when running the seed command, and both must meet the password rules (8+ characters with uppercase, lowercase, a number, and one of `! @ # $ % ^ & * _ -`). Recommended local demo values are listed under “Local demo sign-in” below. The seed script hashes them before storing them and does not overwrite an existing starter account’s password on later runs.
 
 The `CLIENT_ORIGIN` must exactly match the browser origin, including the host and port. With the provided values, open the site at `http://127.0.0.1:5173` (not `http://localhost:5173`), so the credentialed API requests and session cookie use the configured origin.
 
@@ -128,7 +128,34 @@ npm run seed
 
 The seed command creates the `baore_cosmetics` database on its first successful write, creates the required collection indexes, and inserts the starter products and accounts. You do not need to create the database or collections manually. It is safe to rerun when the existing starter records match; conflicting existing records cause the seed to stop rather than overwrite them.
 
-The seeded sign-in usernames are `admin` and `employee`. Use the passwords you set in `SEED_ADMIN_PASSWORD` and `SEED_EMPLOYEE_PASSWORD`. The seed data contains eight starter products.
+Starting the API (`npm run dev` / `npm start` in `server/`) also runs `ensureIndexes()` after connecting, so unique indexes on SKU, username, and email exist even if you have not re-seeded.
+
+### Inventory and account input rules (local demo)
+
+| Field | Rule |
+|---|---|
+| Product name | Required; at least 3 letters; max 120 characters; trim whitespace |
+| SKU | Exact `PREFIX-123` with uppercase prefix matching category: FAC, LIP, CHK, EYE, TAB, SKN |
+| Shade / color | Required; at least 3 letters; max 80 characters |
+| Brand | Always `Ba'Oré` (locked; not editable) |
+| Unit price (PHP) | **0–10,000.00**, at most two decimal places |
+| Product quantity | Whole number **0–99,999** (opening stock on create only) |
+| Stock movement units | Whole number **1–99,999** |
+| Movement note | Optional, max **500** characters |
+| Account name | At least 3 letters; max 100 characters |
+| Username | 3–20 characters; start with a letter; letters, numbers, and `_` only |
+| Password (create / reset) | 8+ characters with uppercase, lowercase, a number, and one of `! @ # $ % ^ & * _ -` |
+
+Quantity cannot be changed on product edit — use a stock movement.
+
+### Local demo sign-in (after seeding)
+
+| Username | Password | Role |
+|---|---|---|
+| `admin` | `BaOre#Admin8` | Admin |
+| `employee` | `BaOre#Staff8` | Employee |
+
+Set the same values in `server/.env` as `SEED_ADMIN_PASSWORD` and `SEED_EMPLOYEE_PASSWORD` before the first `npm run seed`. The seed script hashes them and does not overwrite an existing starter account’s password on later runs. If your database was seeded with older passwords, either sign in with those passwords and reset via Team, or drop the local `baore_cosmetics` database and re-seed.
 
 ## Run the backend and frontend
 

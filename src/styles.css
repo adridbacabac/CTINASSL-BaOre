@@ -752,6 +752,56 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .auth-panel-solo { width: min(440px, 100%); grid-template-columns: 1fr; }
 .auth-hero h1 { font-family: var(--serif); }
 .form-error { margin: 0; color: var(--danger); font-size: 13px; font-weight: 600; }
+.field-error {
+  display: block;
+  margin-top: 4px;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+}
+.field-hint {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.password-field input {
+  width: 100%;
+  padding-right: 42px;
+}
+.password-toggle {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  cursor: pointer;
+}
+.password-toggle:hover {
+  color: var(--text);
+}
+label input[aria-invalid="true"],
+label select[aria-invalid="true"],
+label textarea[aria-invalid="true"] {
+  border-color: rgba(223, 93, 116, 0.7);
+}
+label input[readonly] {
+  background: rgba(43, 27, 69, 0.04);
+  color: var(--muted);
+  cursor: default;
+}
 .demo-block { margin-top: 22px; display: flex; flex-direction: column; gap: 10px; }
 .demo-block > span { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
 .demo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

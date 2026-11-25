@@ -1,9 +1,24 @@
-import { categories } from "./constants.js";
+import {
+  categories,
+  MAX_MOVEMENT_NOTE,
+  MAX_MOVEMENT_QUANTITY,
+  MAX_PRODUCT_PRICE,
+  MAX_PRODUCT_QUANTITY,
+  PRODUCT_BRAND,
+  PRODUCT_NAME_MAX,
+  SHADE_MAX,
+} from "./constants.js";
+import {
+  hasMinLetters,
+  PRICE_MESSAGE,
+  PRODUCT_NAME_MESSAGE,
+  SHADE_MESSAGE,
+  SKU_CATEGORY_MESSAGE,
+  SKU_FORMAT_MESSAGE,
+  isValidSkuFormat,
+  skuMatchesCategory,
+} from "./validation.js";
 
-const NAME_LIMIT = 120;
-const SKU_LIMIT = 40;
-const BRAND_LIMIT = 80;
-const SHADE_LIMIT = 80;
 const MOVEMENT_TYPES = ["restock", "sale", "adjustment", "return", "stock_in", "stock_out"];
 
 function hasAtMostTwoDecimalPlaces(value) {
@@ -16,8 +31,8 @@ export function normalizeProduct(product) {
   if (!product || typeof product !== "object" || typeof product.id !== "string") return null;
   if (!categories.includes(product.category)) return null;
   if (typeof product.name !== "string" || typeof product.sku !== "string") return null;
-  if (!Number.isInteger(product.quantity) || product.quantity < 0) return null;
-  if (typeof product.price !== "number" || !hasAtMostTwoDecimalPlaces(product.price)) return null;
+  if (!Number.isInteger(product.quantity) || product.quantity < 0 || product.quantity > MAX_PRODUCT_QUANTITY) return null;
+  if (typeof product.price !== "number" || !hasAtMostTwoDecimalPlaces(product.price) || product.price > MAX_PRODUCT_PRICE) return null;
   return {
     id: product.id,
     name: product.name,
@@ -103,68 +118,101 @@ export function openingStockNeedsRefresh(product) {
   return Number(product?.quantity) > 0;
 }
 
-export function validateProductForm(form, mode) {
+/**
+ * Returns a map of field → message. Empty object means the form is valid.
+ */
+export function validateProductFields(form, mode) {
+  const errors = {};
   const name = form.name.trim();
   const sku = form.sku.trim();
-  const brand = form.brand.trim();
   const shade = form.shade.trim();
-  if (!name) return "Product name is required.";
-  if (name.length > NAME_LIMIT) return "Product name must be 120 characters or fewer.";
-  if (!sku) return "SKU is required.";
-  if (sku.length > SKU_LIMIT) return "SKU must be 40 characters or fewer.";
-  if (!categories.includes(form.category)) return "Choose one of the store categories.";
-  if (brand.length > BRAND_LIMIT) return "Brand must be 80 characters or fewer.";
-  if (shade.length > SHADE_LIMIT) return "Shade must be 80 characters or fewer.";
-  const price = Number(form.price);
-  if (form.price === "" || !Number.isFinite(price) || !hasAtMostTwoDecimalPlaces(price)) {
-    return "Price must be a nonnegative peso amount with at most two decimal places.";
+
+  if (!name) errors.name = "Product name is required.";
+  else if (name.length > PRODUCT_NAME_MAX || !hasMinLetters(name, 3)) errors.name = PRODUCT_NAME_MESSAGE;
+
+  if (!categories.includes(form.category)) errors.category = "Choose one of the store categories.";
+
+  if (!sku) errors.sku = "SKU is required.";
+  else if (!isValidSkuFormat(sku)) errors.sku = SKU_FORMAT_MESSAGE;
+  else if (categories.includes(form.category) && !skuMatchesCategory(sku, form.category)) {
+    errors.sku = SKU_CATEGORY_MESSAGE;
   }
+
+  if (!shade) errors.shade = "Shade / color is required.";
+  else if (shade.length > SHADE_MAX || !hasMinLetters(shade, 3)) errors.shade = SHADE_MESSAGE;
+
+  const price = Number(form.price);
+  if (form.price === "" || !Number.isFinite(price) || price < 0 || !hasAtMostTwoDecimalPlaces(price) || price > MAX_PRODUCT_PRICE) {
+    errors.price = PRICE_MESSAGE;
+  }
+
   if (mode === "create") {
     const quantity = Number(form.quantity);
     if (form.quantity === "" || !Number.isInteger(quantity) || quantity < 0) {
-      return "Opening quantity must be a nonnegative whole number.";
+      errors.quantity = "Opening quantity must be a whole number of 0 or more.";
+    } else if (quantity > MAX_PRODUCT_QUANTITY) {
+      errors.quantity = `Quantity must be at most ${MAX_PRODUCT_QUANTITY.toLocaleString("en-US")}.`;
     }
   }
-  return "";
+
+  return errors;
+}
+
+export function validateProductForm(form, mode) {
+  const errors = validateProductFields(form, mode);
+  return Object.values(errors)[0] || "";
 }
 
 export function createProductPayload(form) {
-  const payload = {
+  return {
     name: form.name.trim(),
     category: form.category,
-    sku: form.sku.trim().toUpperCase(),
+    sku: form.sku.trim(),
+    brand: PRODUCT_BRAND,
+    shade: form.shade.trim(),
     price: Number(form.price),
     quantity: Number(form.quantity),
   };
-  if (form.brand.trim()) payload.brand = form.brand.trim();
-  if (form.shade.trim()) payload.shade = form.shade.trim();
-  return payload;
 }
 
 export function updateProductPayload(form, product) {
   const changes = {};
   const name = form.name.trim();
-  const sku = form.sku.trim().toUpperCase();
-  const brand = form.brand.trim();
+  const sku = form.sku.trim();
   const shade = form.shade.trim();
   const price = Number(form.price);
   if (name !== product.name) changes.name = name;
   if (sku !== product.sku) changes.sku = sku;
   if (form.category !== product.category) changes.category = form.category;
-  if (brand !== (product.brand || "")) changes.brand = brand;
   if (shade !== (product.shade || "")) changes.shade = shade;
   if (price !== product.price) changes.price = price;
   return Object.keys(changes).length ? changes : null;
 }
 
-export function validateMovementForm(form, allowedTypes) {
-  if (!allowedTypes.some((type) => type.id === form.type)) return "You do not have access to this action.";
-  const quantity = Number(form.quantity);
-  if (!Number.isInteger(quantity) || quantity <= 0) return "Enter a whole number of units.";
-  if (form.type === "adjustment" && form.direction !== "in" && form.direction !== "out") {
-    return "Direction must be in or out for an adjustment.";
+export function validateMovementFields(form, allowedTypes) {
+  const errors = {};
+  if (!allowedTypes.some((type) => type.id === form.type)) {
+    errors.type = "You do not have access to this action.";
   }
-  return "";
+  const quantity = Number(form.quantity);
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    errors.quantity = "Enter a whole number of units of 1 or more.";
+  } else if (quantity > MAX_MOVEMENT_QUANTITY) {
+    errors.quantity = `Units must be at most ${MAX_MOVEMENT_QUANTITY.toLocaleString("en-US")}.`;
+  }
+  if (form.type === "adjustment" && form.direction !== "in" && form.direction !== "out") {
+    errors.direction = "Direction must be in or out for an adjustment.";
+  }
+  const note = form.note.trim();
+  if (note.length > MAX_MOVEMENT_NOTE) {
+    errors.note = `Note must be ${MAX_MOVEMENT_NOTE} characters or fewer.`;
+  }
+  return errors;
+}
+
+export function validateMovementForm(form, allowedTypes) {
+  const errors = validateMovementFields(form, allowedTypes);
+  return Object.values(errors)[0] || "";
 }
 
 export function movementPayload(form, productId) {

@@ -4,8 +4,10 @@ import mongoose from "mongoose";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 import { connectDatabase, disconnectDatabase } from "../config/database.js";
+import { ensureIndexes } from "../config/indexes.js";
 import { ADMIN_GUARD_ID } from "../models/constants.js";
 import { AdminGuard, Product, StockMovement, User } from "../models/index.js";
+import { isStrongPassword, PASSWORD_RULES_MESSAGE } from "../validation/fieldRules.js";
 import { starterAccounts, starterProducts } from "./catalog.js";
 
 mongoose.set("autoCreate", false);
@@ -72,9 +74,13 @@ export function loadSeedConfig(env = process.env) {
 
   if (typeof adminPassword !== "string" || adminPassword.length === 0) {
     errors.push("SEED_ADMIN_PASSWORD is required.");
+  } else if (!isStrongPassword(adminPassword)) {
+    errors.push(`SEED_ADMIN_PASSWORD does not meet the password rules. ${PASSWORD_RULES_MESSAGE}`);
   }
   if (typeof employeePassword !== "string" || employeePassword.length === 0) {
     errors.push("SEED_EMPLOYEE_PASSWORD is required.");
+  } else if (!isStrongPassword(employeePassword)) {
+    errors.push(`SEED_EMPLOYEE_PASSWORD does not meet the password rules. ${PASSWORD_RULES_MESSAGE}`);
   }
 
   let bcryptCost = 12;
@@ -191,12 +197,7 @@ export async function buildSeedPlan() {
 }
 
 async function applySeedPlan(plan, config) {
-  await Promise.all([
-    User.createIndexes(),
-    Product.createIndexes(),
-    StockMovement.createIndexes(),
-    AdminGuard.createIndexes(),
-  ]);
+  await ensureIndexes();
 
   const passwords = plan.userInserts.map((account) => accountPassword(account, config));
   const passwordHashes = [];

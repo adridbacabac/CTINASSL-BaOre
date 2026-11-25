@@ -93,13 +93,18 @@ export async function deleteAccount(id, { actorId }) {
   });
 }
 
-export async function resetAccountPassword(id, password, { bcryptCost }) {
+export async function resetAccountPassword(id, password, { actorId, bcryptCost }) {
   const passwordHash = await bcrypt.hash(password, bcryptCost);
-  const user = await User.findOneAndUpdate(
-    { _id: id },
-    { $set: { passwordHash }, $inc: { sessionVersion: 1 } },
-    { new: true, runValidators: true },
-  );
-  if (!user) throw new HttpError(404, NOT_FOUND);
-  return user;
+  return runAdminMembershipChange(async (session) => {
+    await assertActorIsAdmin(actorId, session);
+    const user = await User.findById(id).session(session);
+    if (!user) throw new HttpError(404, NOT_FOUND);
+    user.passwordHash = passwordHash;
+    const currentVersion = Number.isInteger(user.sessionVersion) && user.sessionVersion >= 0
+      ? user.sessionVersion
+      : 0;
+    user.sessionVersion = currentVersion + 1;
+    await user.save({ session });
+    return user;
+  });
 }

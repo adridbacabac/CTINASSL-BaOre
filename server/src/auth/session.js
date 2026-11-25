@@ -53,7 +53,12 @@ export function readAuthCookie(req) {
     if (separator === -1) continue;
     const name = part.slice(0, separator).trim();
     if (name !== AUTH_COOKIE_NAME) continue;
-    return decodeURIComponent(part.slice(separator + 1).trim());
+    const raw = part.slice(separator + 1).trim();
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return null;
+    }
   }
   return null;
 }

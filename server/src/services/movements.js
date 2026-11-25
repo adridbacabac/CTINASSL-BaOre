@@ -1,4 +1,5 @@
 import { HttpError } from "../http/errors.js";
+import { MAX_MOVEMENT_NOTE, MAX_MOVEMENT_QUANTITY, MAX_PRODUCT_QUANTITY } from "../models/constants.js";
 import { Product } from "../models/Product.js";
 import { StockMovement } from "../models/StockMovement.js";
 import { runTransaction } from "./transaction.js";
@@ -6,6 +7,9 @@ import { runTransaction } from "./transaction.js";
 const NOT_FOUND = "Product not found.";
 const FORBIDDEN = "You do not have access to this action.";
 const INSUFFICIENT = "There is not enough stock for that movement.";
+const QUANTITY_TOO_LARGE = `Quantity must be at most ${MAX_MOVEMENT_QUANTITY.toLocaleString("en-US")}.`;
+const STOCK_CEILING = `That movement would push stock above ${MAX_PRODUCT_QUANTITY.toLocaleString("en-US")}.`;
+const NOTE_TOO_LONG = `Note must be ${MAX_MOVEMENT_NOTE} characters or fewer.`;
 
 const ADMIN_MOVEMENT_TYPES = ["restock", "sale", "adjustment", "return"];
 const USER_MOVEMENT_TYPES = ["stock_in", "stock_out"];
@@ -46,6 +50,12 @@ export async function listMovements({ userId } = {}) {
 }
 
 export async function recordMovement(input, { actorId, actorRole }) {
+  if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > MAX_MOVEMENT_QUANTITY) {
+    throw new HttpError(400, QUANTITY_TOO_LARGE);
+  }
+  if (input.note && input.note.length > MAX_MOVEMENT_NOTE) {
+    throw new HttpError(400, NOTE_TOO_LONG);
+  }
   return runTransaction(async (session) => {
     const product = await Product.findById(input.productId).session(session);
     if (!product) throw new HttpError(404, NOT_FOUND);
@@ -54,6 +64,9 @@ export async function recordMovement(input, { actorId, actorRole }) {
     if (!allowed.includes(input.type)) throw new HttpError(403, FORBIDDEN);
 
     const delta = movementDelta(input);
+    const projected = product.quantity + delta;
+    if (projected > MAX_PRODUCT_QUANTITY) throw new HttpError(400, STOCK_CEILING);
+
     const filter = delta < 0
       ? { _id: product._id, quantity: { $gte: input.quantity } }
       : { _id: product._id };

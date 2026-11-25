@@ -95,12 +95,14 @@ function AppShell() {
     editId,
     form,
     setForm,
+    productFieldErrors,
     saveProduct,
     productPending,
     movementModal,
     setMovementModal,
     movementForm,
     setMovementForm,
+    movementFieldErrors,
     movementTypes,
     saveMovement,
     movementPending,
@@ -108,6 +110,7 @@ function AppShell() {
     setAccountModal,
     accountForm,
     setAccountForm,
+    accountFieldErrors,
     saveAccount,
     accountPending,
     accounts,
@@ -157,6 +160,7 @@ function AppShell() {
         categories={categories}
         saveProduct={saveProduct}
         productPending={productPending}
+        fieldErrors={productFieldErrors}
       />
       <MovementModal
         movementModal={movementModal}
@@ -167,6 +171,7 @@ function AppShell() {
         isAdmin={isAdmin}
         saveMovement={saveMovement}
         movementPending={movementPending}
+        fieldErrors={movementFieldErrors}
       />
       <AccountModal
         accountModal={accountModal}
@@ -177,6 +182,7 @@ function AppShell() {
         accountPending={accountPending}
         accounts={accounts}
         currentUser={currentUser}
+        fieldErrors={accountFieldErrors}
       />
       <Toast toast={toast} />
     </div>

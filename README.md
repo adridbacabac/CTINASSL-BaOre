@@ -25,6 +25,7 @@
 - Activity history with product name and SKU snapshots
 - Team account management (Admin): create, edit, reset password, delete
 - Stock bands: Out of stock (`0`), Low stock (`1–5`), In stock (`>5`)
+- Inventory limits: quantity **0–99,999**, price **₱0–₱10,000.00**, SKU `PREFIX-123` matched to category, brand locked to Ba'Oré, movement note ≤ **500** characters
 
 ## Project layout
 

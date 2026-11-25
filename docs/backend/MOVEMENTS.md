@@ -67,11 +67,11 @@ The body is a strict Zod object. Unknown fields, including a client-supplied `qu
 |---|---|
 | `productId` | Required string. A value that is not a 24-character hex id returns `400` with `Invalid product id.` A well-formed id for a missing product returns `404` with `Product not found.` |
 | `type` | One of the six types above. |
-| `quantity` | A JSON whole number greater than 0, up to the safe-integer limit. Zero, negatives, decimals, and numeric strings are rejected. The StockMovement schema already requires a positive integer, which is stricter than the shared "nonnegative" wording in the plan. |
+| `quantity` | A JSON whole number from **1 to 99,999**. Zero, negatives, decimals, and numeric strings are rejected. |
 | `direction` | Required for `adjustment`, and must be `in` or `out`. Rejected for every other type. |
-| `note` | Optional text. Trimmed. An empty note is not stored. |
+| `note` | Optional text. Trimmed. At most **500** characters. An empty note is not stored. |
 
-There is no documented maximum length for a note, so this API does not add one. Express's JSON body limit still applies.
+A restock (or other positive delta) that would push on-hand stock above **99,999** returns `400`.
 
 ## Transaction
 

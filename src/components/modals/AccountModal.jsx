@@ -1,12 +1,47 @@
-import React from "react";
-import { KeyRound, Plus, Save, Users, X } from "lucide-react";
-import { roleLockReason } from "../../lib/accounts";
+import React, { useState } from "react";
+import { Eye, EyeOff, KeyRound, Plus, Save, Users, X } from "lucide-react";
+import { roleLockReason, PASSWORD_RULES_MESSAGE } from "../../lib/accounts";
+import { ACCOUNT_NAME_MAX, USERNAME_MAX } from "../../lib/constants";
 
 const titles = {
   create: "Add an account",
   edit: "Edit account",
   password: "Reset password",
 };
+
+function FieldError({ message }) {
+  return message ? <span className="field-error">{message}</span> : null;
+}
+
+function PasswordField({ value, onChange, error, id = "account-password" }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <label htmlFor={id}>
+      {id === "account-password-reset" ? "New password" : "Password"}
+      <div className="password-field">
+        <input
+          id={id}
+          type={visible ? "text" : "password"}
+          value={value}
+          onChange={onChange}
+          placeholder="At least 8 characters"
+          autoComplete="new-password"
+          aria-invalid={Boolean(error)}
+        />
+        <button
+          type="button"
+          className="password-toggle"
+          onClick={() => setVisible((current) => !current)}
+          aria-label={visible ? "Hide password" : "Show password"}
+        >
+          {visible ? <EyeOff size={16} /> : <Eye size={16} />}
+        </button>
+      </div>
+      <span className="field-hint">{PASSWORD_RULES_MESSAGE}</span>
+      <FieldError message={error} />
+    </label>
+  );
+}
 
 export function AccountModal({
   accountModal,
@@ -17,6 +52,7 @@ export function AccountModal({
   accountPending,
   accounts,
   currentUser,
+  fieldErrors = {},
 }) {
   if (!accountModal) return null;
   const { mode, account } = accountModal;
@@ -37,22 +73,63 @@ export function AccountModal({
               </div>
               <button type="button" className="close-btn" onClick={close}><X size={18} /></button>
             </div>
-            <form onSubmit={saveAccount} className="product-form">
+            <form onSubmit={saveAccount} className="product-form" noValidate>
               {mode === "password" ? (
                 <>
                   <p>Set a new password for <strong>{account.name}</strong> ({account.username}). Their other signed-in sessions will end.</p>
-                  <label>New password<input type="password" value={accountForm.password} onChange={(e) => setAccountForm({ ...accountForm, password: e.target.value })} placeholder="At least 8 characters" autoComplete="new-password" /></label>
+                  <PasswordField
+                    id="account-password-reset"
+                    value={accountForm.password}
+                    error={fieldErrors.password}
+                    onChange={(e) => setAccountForm({ ...accountForm, password: e.target.value })}
+                  />
                 </>
               ) : (
                 <>
-                  <label>Name<input value={accountForm.name} onChange={(e) => setAccountForm({ ...accountForm, name: e.target.value })} placeholder="Full name" /></label>
+                  <label>
+                    Name
+                    <input
+                      value={accountForm.name}
+                      maxLength={ACCOUNT_NAME_MAX}
+                      aria-invalid={Boolean(fieldErrors.name)}
+                      onChange={(e) => setAccountForm({ ...accountForm, name: e.target.value })}
+                      placeholder="Full name"
+                    />
+                    <FieldError message={fieldErrors.name} />
+                  </label>
                   <div className="form-grid">
-                    <label>Email<input type="email" value={accountForm.email} onChange={(e) => setAccountForm({ ...accountForm, email: e.target.value })} placeholder="name@baore.com" /></label>
-                    <label>Username<input value={accountForm.username} onChange={(e) => setAccountForm({ ...accountForm, username: e.target.value })} placeholder="username" autoComplete="off" /></label>
+                    <label>
+                      Email
+                      <input
+                        type="email"
+                        value={accountForm.email}
+                        aria-invalid={Boolean(fieldErrors.email)}
+                        onChange={(e) => setAccountForm({ ...accountForm, email: e.target.value })}
+                        placeholder="name@baore.com"
+                      />
+                      <FieldError message={fieldErrors.email} />
+                    </label>
+                    <label>
+                      Username
+                      <input
+                        value={accountForm.username}
+                        maxLength={USERNAME_MAX}
+                        aria-invalid={Boolean(fieldErrors.username)}
+                        onChange={(e) => setAccountForm({ ...accountForm, username: e.target.value })}
+                        placeholder="username"
+                        autoComplete="off"
+                      />
+                      <span className="field-hint">3–20 characters; start with a letter; letters, numbers, and _ only</span>
+                      <FieldError message={fieldErrors.username} />
+                    </label>
                   </div>
                   <div className="form-grid">
                     {mode === "create" && (
-                      <label>Password<input type="password" value={accountForm.password} onChange={(e) => setAccountForm({ ...accountForm, password: e.target.value })} placeholder="At least 8 characters" autoComplete="new-password" /></label>
+                      <PasswordField
+                        value={accountForm.password}
+                        error={fieldErrors.password}
+                        onChange={(e) => setAccountForm({ ...accountForm, password: e.target.value })}
+                      />
                     )}
                     <label>
                       Access

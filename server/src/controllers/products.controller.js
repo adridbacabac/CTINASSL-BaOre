@@ -1,50 +1,83 @@
 import { z } from "zod";
 import { HttpError } from "../http/errors.js";
 import { parseBody, parseObjectId } from "../http/validation.js";
-import { CATEGORIES } from "../models/constants.js";
+import {
+  CATEGORIES,
+  MAX_PRODUCT_PRICE,
+  MAX_PRODUCT_QUANTITY,
+  PRODUCT_BRAND,
+  PRODUCT_NAME_MAX,
+  SHADE_MAX,
+} from "../models/constants.js";
 import { hasAtMostTwoDecimalPlaces, isNonnegativeInteger } from "../models/validators.js";
 import { createProduct, deleteProduct, getProduct, listProducts, updateProduct } from "../services/products.js";
+import {
+  BRAND_MESSAGE,
+  hasMinLetters,
+  isLockedBrand,
+  isValidSkuFormat,
+  PRICE_MESSAGE,
+  PRODUCT_NAME_MESSAGE,
+  SHADE_MESSAGE,
+  SKU_CATEGORY_MESSAGE,
+  SKU_FORMAT_MESSAGE,
+  skuMatchesCategory,
+} from "../validation/fieldRules.js";
 
 const CATEGORY_MESSAGE = `Category must be one of: ${CATEGORIES.join(", ")}.`;
-const QUANTITY_MESSAGE = "Quantity must be a nonnegative whole number.";
-const PRICE_MESSAGE = "Price must be a nonnegative peso amount with at most two decimal places.";
+const QUANTITY_MESSAGE = `Quantity must be a whole number from 0 to ${MAX_PRODUCT_QUANTITY.toLocaleString("en-US")}.`;
 const QUANTITY_EDIT_MESSAGE = "Quantity cannot be edited here. Record a stock movement to change it.";
 
 const nameSchema = z.string({ error: "Product name is required." })
   .trim()
   .min(1, "Product name is required.")
-  .max(120, "Product name must be 120 characters or fewer.");
+  .max(PRODUCT_NAME_MAX, PRODUCT_NAME_MESSAGE)
+  .refine((value) => hasMinLetters(value, 3), PRODUCT_NAME_MESSAGE);
 
 const categorySchema = z.enum(CATEGORIES, { error: CATEGORY_MESSAGE });
 
 const skuSchema = z.string({ error: "SKU is required." })
   .trim()
-  .toUpperCase()
   .min(1, "SKU is required.")
-  .max(40, "SKU must be 40 characters or fewer.");
+  .refine((value) => isValidSkuFormat(value), SKU_FORMAT_MESSAGE);
 
-const brandSchema = z.string({ error: "Brand must be text." })
+const brandSchema = z.string({ error: BRAND_MESSAGE })
   .trim()
-  .max(80, "Brand must be 80 characters or fewer.");
+  .refine(isLockedBrand, BRAND_MESSAGE);
 
-const shadeSchema = z.string({ error: "Shade must be text." })
+const shadeSchema = z.string({ error: "Shade / color is required." })
   .trim()
-  .max(80, "Shade must be 80 characters or fewer.");
+  .min(1, "Shade / color is required.")
+  .max(SHADE_MAX, SHADE_MESSAGE)
+  .refine((value) => hasMinLetters(value, 3), SHADE_MESSAGE);
 
 const quantitySchema = z.number({ error: QUANTITY_MESSAGE })
-  .refine((value) => isNonnegativeInteger(value) && Number.isSafeInteger(value), QUANTITY_MESSAGE);
+  .refine(
+    (value) => isNonnegativeInteger(value) && Number.isSafeInteger(value) && value <= MAX_PRODUCT_QUANTITY,
+    QUANTITY_MESSAGE,
+  );
 
 const priceSchema = z.number({ error: PRICE_MESSAGE })
-  .refine(hasAtMostTwoDecimalPlaces, PRICE_MESSAGE);
+  .refine(
+    (value) => hasAtMostTwoDecimalPlaces(value) && value >= 0 && value <= MAX_PRODUCT_PRICE,
+    PRICE_MESSAGE,
+  );
 
 const createSchema = z.strictObject({
   name: nameSchema,
   category: categorySchema,
   sku: skuSchema,
   brand: brandSchema.optional(),
-  shade: shadeSchema.optional(),
+  shade: shadeSchema,
   quantity: quantitySchema.optional().default(0),
   price: priceSchema,
+}).superRefine((value, ctx) => {
+  if (!skuMatchesCategory(value.sku, value.category)) {
+    ctx.addIssue({ code: "custom", path: ["sku"], message: SKU_CATEGORY_MESSAGE });
+  }
+  if (value.brand !== undefined && !isLockedBrand(value.brand)) {
+    ctx.addIssue({ code: "custom", path: ["brand"], message: BRAND_MESSAGE });
+  }
 });
 
 const updateSchema = z.strictObject({
@@ -83,7 +116,10 @@ export const productsController = {
 
   async create(req, res) {
     const input = parseBody(createSchema, req.body);
-    const product = await createProduct(input, { actorId: req.user.id });
+    const product = await createProduct(
+      { ...input, brand: PRODUCT_BRAND },
+      { actorId: req.user.id },
+    );
     res.status(201).json({ product });
   },
 
@@ -91,6 +127,10 @@ export const productsController = {
     const id = productId(req);
     rejectQuantityEdit(req.body);
     const changes = parseBody(updateSchema, req.body);
+    if (Object.hasOwn(changes, "brand")) {
+      if (!isLockedBrand(changes.brand)) throw new HttpError(400, BRAND_MESSAGE);
+      changes.brand = PRODUCT_BRAND;
+    }
     res.json({ product: await updateProduct(id, changes) });
   },
 

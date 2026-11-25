@@ -11,8 +11,8 @@ import { User } from "../src/models/User.js";
 import { loadSeedConfig, runSeed, SeedConflictError } from "../src/seed/seed.js";
 
 const testUri = "mongodb://127.0.0.1:27017/baore_cosmetics_test?replicaSet=rs0";
-const adminPassword = "test-only-admin-password";
-const employeePassword = "test-only-employee-password";
+const adminPassword = "TestOnly#Admin1";
+const employeePassword = "TestOnly#Staff1";
 const seedEnv = {
   MONGODB_URI: testUri,
   SEED_ADMIN_PASSWORD: adminPassword,
@@ -25,6 +25,8 @@ function productInput(overrides = {}) {
     name: "Sample Lipstick",
     category: "Lips",
     sku: "LIP-100",
+    brand: "Ba'Oré",
+    shade: "Rosewood",
     quantity: 6,
     price: 10.5,
     ...overrides,
@@ -107,7 +109,7 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
   });
 
   test("rejects invalid products and derives stock status", async () => {
-    const product = new Product(productInput({ sku: "lip-100", price: 399.5 }));
+    const product = new Product(productInput({ sku: "LIP-100", price: 399.5 }));
     await product.validate();
     assert.equal(product.sku, "LIP-100");
     assert.equal(product.stockStatus, "in_stock");
@@ -119,12 +121,19 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
     assert.equal(deriveStockStatus(6), "in_stock");
 
     await assert.rejects(new Product(productInput({ category: "Nails" })).validate(), /category/);
+    await assert.rejects(new Product(productInput({ sku: "lip-100" })).validate(), /SKU/);
+    await assert.rejects(new Product(productInput({ sku: "FAC-100" })).validate(), /prefix|category/i);
+    await assert.rejects(new Product(productInput({ name: "." })).validate(), /3 letters/i);
+    await assert.rejects(new Product(productInput({ shade: "." })).validate(), /3 letters/i);
+    await assert.rejects(new Product(productInput({ brand: "Other" })).validate(), /Ba'Oré/);
     await assert.rejects(new Product(productInput({ quantity: -1 })).validate(), /quantity/i);
-    await assert.rejects(new Product(productInput({ quantity: 1.5 })).validate(), /integer/);
+    await assert.rejects(new Product(productInput({ quantity: 1.5 })).validate(), /whole number/);
     await assert.rejects(new Product(productInput({ price: -1 })).validate(), /price/i);
     await assert.rejects(new Product(productInput({ price: 10.111 })).validate(), /decimal/);
     await assert.rejects(new Product(productInput({ price: 399.555 })).validate(), /decimal/);
+    await assert.rejects(new Product(productInput({ price: 10_000.01 })).validate(), /price/i);
     await new Product(productInput({ quantity: 0, price: 0 })).validate();
+    await new Product(productInput({ price: 10_000 })).validate();
     await new Product(productInput({ price: 10.25 })).validate();
   });
 
@@ -137,7 +146,7 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
     await assert.rejects(new StockMovement(movementInput({ type: "transfer" })).validate(), /type/);
     await assert.rejects(new StockMovement(movementInput({ quantity: 0 })).validate(), /quantity/i);
     await assert.rejects(new StockMovement(movementInput({ quantity: -2 })).validate(), /quantity/i);
-    await assert.rejects(new StockMovement(movementInput({ quantity: 1.5 })).validate(), /integer/);
+    await assert.rejects(new StockMovement(movementInput({ quantity: 1.5 })).validate(), /whole number/);
     await assert.rejects(new StockMovement(movementInput({ type: "adjustment" })).validate(), /direction/);
     await assert.rejects(new StockMovement(movementInput({ type: "adjustment", direction: "up" })).validate(), /direction/);
     await assert.rejects(new StockMovement(movementInput({ direction: "in" })).validate(), /omitted/);
@@ -276,8 +285,8 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
 
     const second = await runSeed({
       ...seedEnv,
-      SEED_ADMIN_PASSWORD: "replacement-admin-password",
-      SEED_EMPLOYEE_PASSWORD: "replacement-employee-password",
+      SEED_ADMIN_PASSWORD: "Replacement#Admin1",
+      SEED_EMPLOYEE_PASSWORD: "Replacement#Staff1",
     });
     assert.deepEqual(second.insertedUsers, []);
     assert.deepEqual(second.skippedUsers, ["admin", "employee"]);
@@ -291,7 +300,7 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
       assert.equal(admin.passwordHash, adminHash);
       assert.equal(employee.passwordHash, employeeHash);
       assert.equal(await bcrypt.compare(adminPassword, admin.passwordHash), true);
-      assert.equal(await bcrypt.compare("replacement-admin-password", admin.passwordHash), false);
+      assert.equal(await bcrypt.compare("Replacement#Admin1", admin.passwordHash), false);
       assert.equal(await mongoose.connection.collection("products").countDocuments(), 8);
       assert.equal(await mongoose.connection.collection("users").countDocuments(), 2);
     });

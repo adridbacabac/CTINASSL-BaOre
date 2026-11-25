@@ -21,8 +21,8 @@ All responses are JSON. Errors use `{ "error": "..." }`.
 |---|---|---|
 | `GET /api/products` | Optional query `search`, `category` | `200` `{ "products": [product, ...] }`, oldest first |
 | `GET /api/products/:id` | None | `200` `{ "product": product }` |
-| `POST /api/products` | `name`, `category`, `sku`, `price`, optional `brand`, `shade`, `quantity` | `201` `{ "product": product }` |
-| `PATCH /api/products/:id` | One or more of `name`, `category`, `sku`, `brand`, `shade`, `price` | `200` `{ "product": product }` |
+| `POST /api/products` | `name`, `category`, `sku`, `shade`, `price`, optional `brand`, `quantity` | `201` `{ "product": product }` |
+| `PATCH /api/products/:id` | One or more of `name`, `category`, `sku`, `shade`, `price`, optional `brand` | `200` `{ "product": product }` |
 | `DELETE /api/products/:id` | None | `200` `{ "message": "Product deleted." }` |
 
 A product object has exactly these fields:
@@ -53,23 +53,21 @@ Bodies are strict Zod schemas. Unknown fields, malformed JSON, and non-object bo
 
 | Field | Rule |
 |---|---|
-| `name` | Required on create. Trimmed, 1 to 120 characters. |
+| `name` | Required on create. Trimmed; at least 3 letters; max 120 characters. Punctuation-only values such as `.` are rejected. |
 | `category` | Face, Eyes, Lips, Cheeks, Tools & Brushes, or Skincare. |
-| `sku` | Required on create. Trimmed and stored uppercase, 1 to 40 characters. Unique. |
-| `brand` | Optional text, at most 80 characters. Defaults to `Ba'Oré`. |
-| `shade` | Optional text, at most 80 characters. Defaults to empty. |
-| `quantity` | Create only. A JSON whole number from 0 up to the safe-integer limit. Defaults to 0. Strings, decimals, and negatives are rejected. |
-| `price` | Required on create. A JSON number in pesos, at least 0, with at most two decimal places (Decision D9). |
+| `sku` | Required on create. Exact `PREFIX-###` with an uppercase prefix that matches the category: Face→`FAC`, Lips→`LIP`, Cheeks→`CHK`, Eyes→`EYE`, Tools & Brushes→`TAB`, Skincare→`SKN`. Not auto-corrected. Unique. |
+| `brand` | Optional on the wire; always stored as `Ba'Oré`. Any other value is rejected. |
+| `shade` | Required. Trimmed; at least 3 letters; max 80 characters. |
+| `quantity` | Create only. A JSON whole number from **0 to 99,999**. Defaults to 0. Strings, decimals, negatives, and values above the ceiling are rejected. |
+| `price` | Required on create. A JSON number in pesos from **0 to 10,000.00**, with at most two decimal places (Decision D9). |
 
-The numeric checks reuse `server/src/models/validators.js`, the same functions the Mongoose schema uses.
+The numeric and text checks reuse shared helpers in `server/src/validation/fieldRules.js` and `server/src/models/validators.js`, which the Mongoose schema also uses.
 
-An `:id` that is not a 24-character hex ObjectId returns `400` with `Invalid product id.` An unknown id returns `404` with `Product not found.` A SKU already used by another product, compared after uppercasing, returns `409` with `That SKU is already in use.` The unique `sku_1` index backs that check, and a duplicate-key error maps to the same response.
+An `:id` that is not a 24-character hex ObjectId returns `400` with `Invalid product id.` An unknown id returns `404` with `Product not found.` A SKU already used by another product returns `409` with `That SKU is already in use.` The unique `sku_1` index backs that check, and a duplicate-key error maps to the same response.
 
 ## Quantity is not editable
 
-`PATCH /api/products/:id` rejects any body that contains `quantity`, even alongside valid fields, with `400` and `Quantity cannot be edited here. Record a stock movement to change it.` Nothing is written. Stock changes go through stock movements, which arrive in Phase 3D.2 (Decision D4).
-
-The original plan said the field would be ignored. Rejecting it was chosen in Phase 3D.1 so a client never believes a quantity change was saved.
+`PATCH /api/products/:id` rejects any body that contains `quantity`, even alongside valid fields, with `400` and `Quantity cannot be edited here. Record a stock movement to change it.` The products service also rejects `quantity` so callers cannot bypass the controller. Nothing is written. Stock changes go through stock movements only (Decision D4).
 
 ## Creation and opening stock
 

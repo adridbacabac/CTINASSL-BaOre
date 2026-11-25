@@ -21,7 +21,7 @@ export function createAuthRouter(env) {
   });
 
   router.post("/login", limiter, asyncHandler(controller.login));
-  router.post("/logout", controller.logout);
+  router.post("/logout", asyncHandler(controller.logout));
   router.get("/me", requireAuth(env), controller.me);
 
   return router;

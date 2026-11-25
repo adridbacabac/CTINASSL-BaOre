@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { AUTH_COOKIE_NAME, authCookieOptions, sessionVersionOf, signAuthToken } from "../auth/session.js";
 import { parseBody, parseObjectId } from "../http/validation.js";
-import { ROLES } from "../models/constants.js";
+import {
+  ACCOUNT_NAME_MAX,
+  ROLES,
+  USERNAME_PATTERN,
+} from "../models/constants.js";
 import {
   accountProfile,
   createAccount,
@@ -10,20 +14,25 @@ import {
   resetAccountPassword,
   updateAccount,
 } from "../services/accounts.js";
+import {
+  ACCOUNT_NAME_MESSAGE,
+  hasMinLetters,
+  passwordProblem,
+  USERNAME_MESSAGE,
+} from "../validation/fieldRules.js";
 
-const USERNAME = /^[a-z0-9._-]{3,40}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const BCRYPT_MAX_BYTES = 72;
 
 const nameSchema = z.string({ error: "Name is required." })
   .trim()
   .min(1, "Name is required.")
-  .max(100, "Name must be 100 characters or fewer.");
+  .max(ACCOUNT_NAME_MAX, ACCOUNT_NAME_MESSAGE)
+  .refine((value) => hasMinLetters(value, 3), ACCOUNT_NAME_MESSAGE);
 
 const usernameSchema = z.string({ error: "Username is required." })
   .trim()
-  .toLowerCase()
-  .regex(USERNAME, "Username must be 3 to 40 characters: letters, numbers, dots, dashes, or underscores.");
+  .refine((value) => USERNAME_PATTERN.test(value), USERNAME_MESSAGE)
+  .transform((value) => value.toLowerCase());
 
 const emailSchema = z.string({ error: "Email is required." })
   .trim()
@@ -32,11 +41,10 @@ const emailSchema = z.string({ error: "Email is required." })
   .regex(EMAIL, "Enter a valid email address.");
 
 const passwordSchema = z.string({ error: "Password is required." })
-  .min(8, "Password must be at least 8 characters.")
-  .refine(
-    (value) => Buffer.byteLength(value, "utf8") <= BCRYPT_MAX_BYTES,
-    "Password must be 72 bytes or fewer.",
-  );
+  .superRefine((value, ctx) => {
+    const problem = passwordProblem(value);
+    if (problem) ctx.addIssue({ code: "custom", message: problem });
+  });
 
 const roleSchema = z.enum(ROLES, { error: "Role must be admin or user." });
 
@@ -83,7 +91,10 @@ export function createUsersController(env) {
     async resetPassword(req, res) {
       const id = accountId(req);
       const { password } = parseBody(passwordResetSchema, req.body);
-      const user = await resetAccountPassword(id, password, { bcryptCost: env.bcryptCost });
+      const user = await resetAccountPassword(id, password, {
+        actorId: req.user.id,
+        bcryptCost: env.bcryptCost,
+      });
       if (id === req.user.id) {
         res.cookie(AUTH_COOKIE_NAME, signAuthToken(user._id, env, sessionVersionOf(user)), authCookieOptions(env));
       }

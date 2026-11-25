@@ -9,3 +9,41 @@ export const ROLES = ["admin", "user"];
 export const LOW_STOCK_THRESHOLD = 5;
 
 export const ADMIN_GUARD_ID = "admin-membership";
+
+/** Locked store brand for every product. */
+export const PRODUCT_BRAND = "Ba'Oré";
+
+/** Category → required SKU prefix (PREFIX-###). */
+export const SKU_PREFIX_BY_CATEGORY = Object.freeze({
+  Face: "FAC",
+  Lips: "LIP",
+  Cheeks: "CHK",
+  Eyes: "EYE",
+  "Tools & Brushes": "TAB",
+  Skincare: "SKN",
+});
+
+export const SKU_PATTERN = /^(FAC|LIP|CHK|EYE|TAB|SKN)-\d{3}$/;
+
+export const PRODUCT_NAME_MAX = 120;
+export const SHADE_MAX = 80;
+export const ACCOUNT_NAME_MAX = 100;
+export const USERNAME_MIN = 3;
+export const USERNAME_MAX = 20;
+export const USERNAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{2,19}$/;
+
+/** Accepted special characters for new passwords. */
+export const PASSWORD_SPECIAL_CHARS = "!@#$%^&*_-";
+export const PASSWORD_SPECIAL_PATTERN = /[!@#$%^&*_-]/;
+
+/** On-hand and opening quantity ceiling for a small cosmetics store. */
+export const MAX_PRODUCT_QUANTITY = 99_999;
+
+/** Highest single-unit selling price in pesos (two decimals allowed). */
+export const MAX_PRODUCT_PRICE = 10_000;
+
+/** Largest quantity allowed in one stock movement. */
+export const MAX_MOVEMENT_QUANTITY = 99_999;
+
+/** Maximum length for an optional movement note. */
+export const MAX_MOVEMENT_NOTE = 500;
