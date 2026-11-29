@@ -21,8 +21,11 @@ import {
   createProductPayload,
   movementPayload,
   movementProductLabel,
+  nextSkuForCategory,
   openingStockNeedsRefresh,
+  partitionByAvailability,
   removeProduct,
+  shadesOfProduct,
   sortProducts,
   updateProductPayload,
   upsertProduct,
@@ -362,5 +365,48 @@ describe("inventory form and state rules", () => {
     assert.equal(openingStockNeedsRefresh({ quantity: 12 }), true);
     assert.equal(openingStockNeedsRefresh({ quantity: 0 }), false);
     assert.equal(catalogView("error", []), "error");
+  });
+});
+
+describe("shade and shelf helpers", () => {
+  const ruby = { ...lipstick, id: "ruby", sku: "LIP-009", shade: "Ruby Kiss", quantity: 2 };
+  const plum = { ...lipstick, id: "plum", sku: "LIP-010", shade: "Plum Noir", quantity: 18 };
+  const mascara = {
+    ...lipstick,
+    id: "mascara",
+    name: "Lash Muse Mascara",
+    category: "Eyes",
+    sku: "EYE-004",
+    shade: "Jet Black",
+    quantity: 0,
+  };
+
+  test("lists the shades of one product, emptiest first", () => {
+    const shades = shadesOfProduct([plum, lipstick, ruby, mascara], lipstick);
+    assert.deepEqual(shades.map((item) => item.id), ["ruby", "plum", lipstick.id]);
+  });
+
+  test("does not mix products or treat a blank name as a family", () => {
+    assert.deepEqual(shadesOfProduct([mascara], lipstick), []);
+    assert.deepEqual(shadesOfProduct([lipstick], { name: "   " }), []);
+    assert.deepEqual(shadesOfProduct([lipstick], null), []);
+  });
+
+  test("splits the shelf into sellable and sold-out products", () => {
+    const { available, outOfStock } = partitionByAvailability([lipstick, mascara, ruby]);
+    assert.deepEqual(available.map((item) => item.id), [lipstick.id, "ruby"]);
+    assert.deepEqual(outOfStock.map((item) => item.id), ["mascara"]);
+  });
+
+  test("suggests the next free SKU for a category", () => {
+    assert.equal(nextSkuForCategory([lipstick], "Lips"), "LIP-002");
+    assert.equal(nextSkuForCategory([lipstick, plum], "Lips"), "LIP-011");
+    assert.equal(nextSkuForCategory([mascara], "Eyes"), "EYE-005");
+    assert.equal(nextSkuForCategory([], "Cheeks"), "CHK-001");
+  });
+
+  test("returns no suggestion when the category is full or unknown", () => {
+    assert.equal(nextSkuForCategory([{ ...lipstick, sku: "LIP-999" }], "Lips"), "");
+    assert.equal(nextSkuForCategory([lipstick], "Hair"), "");
   });
 });

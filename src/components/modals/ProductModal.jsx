@@ -11,6 +11,8 @@ export function ProductModal({
   productModal,
   setProductModal,
   editId,
+  shadeFamily,
+  nameSuggestions = [],
   form,
   setForm,
   categories,
@@ -19,6 +21,7 @@ export function ProductModal({
   fieldErrors = {},
 }) {
   const skuHint = skuPrefixForCategory(form.category) || "FAC";
+  const title = editId ? "Edit product" : shadeFamily ? `Add a shade of ${shadeFamily}` : "Add a new product";
 
   React.useEffect(() => {
     if (!productModal) return undefined;
@@ -34,11 +37,11 @@ export function ProductModal({
         <div className="modal-shade" onMouseDown={(e) => {
           if (e.target === e.currentTarget) setProductModal(false);
         }}>
-          <div className="product-modal" role="dialog" aria-modal="true" aria-label={editId ? "Edit product" : "Add a new product"}>
+          <div className="product-modal" role="dialog" aria-modal="true" aria-label={title}>
             <div className="modal-head">
               <div>
                 <div className="eyebrow"><Sparkles size={12} /> Product details</div>
-                <h2>{editId ? "Edit product" : "Add a new product"}</h2>
+                <h2>{title}</h2>
               </div>
               <button type="button" className="close-btn" onClick={() => setProductModal(false)}><X size={18} /></button>
             </div>
@@ -49,10 +52,17 @@ export function ProductModal({
                 <input
                   value={form.name}
                   maxLength={PRODUCT_NAME_MAX}
+                  list="product-name-options"
                   aria-invalid={Boolean(fieldErrors.name)}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   placeholder="e.g. Rose Glow Lip Tint"
                 />
+                <datalist id="product-name-options">
+                  {nameSuggestions.map((name) => <option key={name} value={name} />)}
+                </datalist>
+                {shadeFamily
+                  ? <span className="field-hint">Keep the name identical so this shade groups with {shadeFamily}.</span>
+                  : nameSuggestions.length > 0 && <span className="field-hint">Start typing to reuse an existing product name and add another shade.</span>}
                 <FieldError message={fieldErrors.name} />
               </label>
               <div className="form-grid">

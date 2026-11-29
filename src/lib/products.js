@@ -17,6 +17,7 @@ import {
   SKU_FORMAT_MESSAGE,
   isValidSkuFormat,
   skuMatchesCategory,
+  skuPrefixForCategory,
 } from "./validation.js";
 
 const MOVEMENT_TYPES = ["restock", "sale", "adjustment", "return", "stock_in", "stock_out"];
@@ -86,6 +87,47 @@ export function upsertProduct(products, product) {
 
 export function removeProduct(products, id) {
   return products.filter((product) => product.id !== id);
+}
+
+/**
+ * One record is one shade of one product, so "shades of a product" means every
+ * record sharing the same product name. Ordered emptiest first, because those are
+ * the shades that need restocking.
+ */
+export function shadesOfProduct(products, product) {
+  const key = String(product?.name ?? "").trim().toLowerCase();
+  if (!key) return [];
+  return products
+    .filter((item) => String(item.name ?? "").trim().toLowerCase() === key)
+    .sort((a, b) => Number(a.quantity) - Number(b.quantity) || String(a.shade).localeCompare(String(b.shade)));
+}
+
+/** Splits the grid so sold-out products can sit below the sellable ones. */
+export function partitionByAvailability(products) {
+  const available = [];
+  const outOfStock = [];
+  for (const product of products) {
+    if (Number(product.quantity) > 0) available.push(product);
+    else outOfStock.push(product);
+  }
+  return { available, outOfStock };
+}
+
+/**
+ * Next free SKU for a category, such as FAC-011, so adding a shade of an existing
+ * product does not require inventing a unique SKU by hand. Returns "" when the
+ * category has already used 999, in which case the caller must type one.
+ */
+export function nextSkuForCategory(products, category) {
+  const prefix = skuPrefixForCategory(category);
+  if (!prefix) return "";
+  let highest = 0;
+  for (const product of products) {
+    const match = new RegExp(`^${prefix}-(\\d{3})$`).exec(String(product.sku ?? "").trim().toUpperCase());
+    if (match) highest = Math.max(highest, Number(match[1]));
+  }
+  const next = highest + 1;
+  return next <= 999 ? `${prefix}-${String(next).padStart(3, "0")}` : "";
 }
 
 export function applyMovement(products, movement) {

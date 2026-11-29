@@ -1,6 +1,6 @@
 import React from "react";
 import { ClipboardList, Package, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
-import { catalogView } from "../../lib/products";
+import { catalogView, partitionByAvailability } from "../../lib/products";
 import cloudNineBlushImage from "../../Product Images/Cloud Nine Blush.png";
 import dewyGlowFoundationImage from "../../Product Images/Dewy Glow Foundation.png";
 import lashMuseMascaraImage from "../../Product Images/Lash Muse Mascara.png";
@@ -10,9 +10,9 @@ import silkTouchSettingPowderImage from "../../Product Images/Silk Touch Setting
 import starlitEyeshadowPaletteImage from "../../Product Images/Starlit Eyeshadow Palette.png";
 import velvetMatteLipstickImage from "../../Product Images/Velvet Matte Lipstick.png";
 
-// Photographs are matched by SKU first and product name second. Keying them by name
-// alone meant that renaming a product in the edit form permanently orphaned its
-// image, because the name is the only thing the map looked at.
+// Photographs are matched by SKU first and product name second. Matching by name means
+// a new shade of an existing product inherits the family photograph automatically,
+// while the SKU entry keeps the picture after a rename.
 const productImagesBySku = {
   "CHK-003": cloudNineBlushImage,
   "FAC-002": dewyGlowFoundationImage,
@@ -39,10 +39,108 @@ function productImageFor(item) {
   return productImagesBySku[item.sku] ?? productImagesByName[item.name] ?? null;
 }
 
-export function InventoryPage({ isAdmin, openAddProduct, items, productsStatus, productsError, productPending, movementPending, loadProducts, money, filteredItems, search, setSearch, filter, setFilter, categories, stockStatus, openMovement, openEditProduct, deleteProduct }) {
+function ProductCard({ item, index, isAdmin, money, stockStatus, soldOut, productPending, movementPending, openMovement, openEditProduct, deleteProduct, openProductDetail }) {
+  const status = stockStatus(item.quantity);
+  const image = productImageFor(item);
+  const quantityClass = status.className === "ok" ? "" : `qty-${status.className}`;
+  const shadeLabel = item.shade ? ` ${item.shade}` : "";
+
+  // The whole card opens the detail view, so every action button has to stop the
+  // click from bubbling or the modal would open behind the action the person chose.
+  function handleKeyDown(event) {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openProductDetail(item);
+    }
+  }
+
+  return (
+    <article
+      className={`product-card ${soldOut ? "is-out" : ""}`}
+      role="button"
+      tabIndex={0}
+      aria-label={`Open details for ${item.name}${shadeLabel}`}
+      title="Open product details"
+      onClick={() => openProductDetail(item)}
+      onKeyDown={handleKeyDown}
+    >
+      <div className={`product-art product-art-${index % 4}`} aria-label={image ? `${item.name} product image` : "Product image unavailable"} role="img">
+        {image ? (
+          <img className="product-art-image" src={image} alt={item.name} loading="lazy" decoding="async" />
+        ) : (
+          <>
+            <span className="product-art-frame" />
+            <span className="product-art-monogram">B</span>
+            <span>IMAGE UNAVAILABLE</span>
+          </>
+        )}
+      </div>
+      <div className="product-card-content">
+        <div className="product-card-heading">
+          <div>
+            <span className="product-category">{item.category}</span>
+            <h4>{item.name}</h4>
+          </div>
+          <span className={`stock-pill ${status.className}`}>{status.label}</span>
+        </div>
+        <div className="product-card-meta">
+          <span>SKU <b>{item.sku}</b></span>
+          {item.shade && <span>Shade <b>{item.shade}</b></span>}
+          {item.brand && <span>Brand <b>{item.brand}</b></span>}
+        </div>
+        <div className="product-card-values">
+          <div><span>Price</span><b>{money(item.price)}</b></div>
+          <div>
+            <span>Quantity</span>
+            <b className={quantityClass}>{item.quantity} <small>{status.className === "ok" ? "pcs" : "left"}</small></b>
+          </div>
+        </div>
+        <div className="product-card-actions" aria-label={`Actions for ${item.name}`}>
+          <button type="button" className="product-action product-action-stock" aria-label={`Update stock for ${item.name}${shadeLabel}`} title={isAdmin ? "Update stock" : "Record stock in or stock out"} disabled={productPending || movementPending} onClick={(event) => { event.stopPropagation(); openMovement(item); }}>
+            <ClipboardList size={15} /><span>Stock</span>
+          </button>
+          {isAdmin && (
+            <>
+              <button type="button" className="product-action" aria-label={`Edit ${item.name}${shadeLabel}`} title="Edit product" disabled={productPending || movementPending} onClick={(event) => { event.stopPropagation(); openEditProduct(item); }}>
+                <Pencil size={15} /><span>Edit</span>
+              </button>
+              <button type="button" className="product-action product-action-danger" aria-label={`Delete ${item.name}${shadeLabel}`} title="Delete product" disabled={productPending || movementPending} onClick={(event) => { event.stopPropagation(); deleteProduct(item); }}>
+                <Trash2 size={15} /><span>Delete</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export function InventoryPage({ isAdmin, openAddProduct, openProductDetail, items, productsStatus, productsError, productPending, movementPending, loadProducts, money, filteredItems, search, setSearch, filter, setFilter, categories, stockStatus, openMovement, openEditProduct, deleteProduct }) {
   const [stockFilter, setStockFilter] = React.useState("all");
   const visibleItems = filteredItems.filter((item) => stockFilter === "all" || stockStatus(item.quantity).className === stockFilter);
   const catalogState = catalogView(productsStatus, items);
+  const { available, outOfStock } = partitionByAvailability(visibleItems);
+
+  function renderCard(item, index, soldOut) {
+    return (
+      <ProductCard
+        key={item.id}
+        item={item}
+        index={index}
+        isAdmin={isAdmin}
+        money={money}
+        stockStatus={stockStatus}
+        soldOut={soldOut}
+        productPending={productPending}
+        movementPending={movementPending}
+        openMovement={openMovement}
+        openEditProduct={openEditProduct}
+        deleteProduct={deleteProduct}
+        openProductDetail={openProductDetail}
+      />
+    );
+  }
 
   return (
     <>
@@ -97,60 +195,23 @@ export function InventoryPage({ isAdmin, openAddProduct, items, productsStatus, 
         {catalogState !== "loading" && catalogState !== "error" && (
           <>
             {visibleItems.length ? (
-              <div className="inventory-grid">
-                {visibleItems.map((item, index) => {
-                  const status = stockStatus(item.quantity);
-                  const image = productImageFor(item);
-                  return (
-                    <article className="product-card" key={item.id}>
-                      <div className={`product-art product-art-${index % 4}`} aria-label={image ? `${item.name} product image` : "Product image unavailable"} role="img">
-                        {image ? (
-                          <img className="product-art-image" src={image} alt={item.name} loading="lazy" decoding="async" />
-                        ) : (
-                          <>
-                            <span className="product-art-frame" />
-                            <span className="product-art-monogram">B</span>
-                            <span>IMAGE UNAVAILABLE</span>
-                          </>
-                        )}
-                      </div>
-                      <div className="product-card-content">
-                        <div className="product-card-heading">
-                          <div>
-                            <span className="product-category">{item.category}</span>
-                            <h4>{item.name}</h4>
-                          </div>
-                          <span className={`stock-pill ${status.className}`}>{status.label}</span>
-                        </div>
-                        <div className="product-card-meta">
-                          <span>SKU <b>{item.sku}</b></span>
-                          {item.shade && <span>Shade <b>{item.shade}</b></span>}
-                          {item.brand && <span>Brand <b>{item.brand}</b></span>}
-                        </div>
-                        <div className="product-card-values">
-                          <div><span>Price</span><b>{money(item.price)}</b></div>
-                          <div><span>Quantity</span><b>{item.quantity} <small>pcs</small></b></div>
-                        </div>
-                        <div className="product-card-actions" aria-label={`Actions for ${item.name}`}>
-                          <button type="button" className="product-action product-action-stock" aria-label={`Update stock for ${item.name}`} title={isAdmin ? "Update stock" : "Record stock in or stock out"} disabled={productPending || movementPending} onClick={() => openMovement(item)}>
-                            <ClipboardList size={15} /><span>Stock</span>
-                          </button>
-                          {isAdmin && (
-                            <>
-                              <button type="button" className="product-action" aria-label={`Edit ${item.name}`} title="Edit product" disabled={productPending || movementPending} onClick={() => openEditProduct(item)}>
-                                <Pencil size={15} /><span>Edit</span>
-                              </button>
-                              <button type="button" className="product-action product-action-danger" aria-label={`Delete ${item.name}`} title="Delete product" disabled={productPending || movementPending} onClick={() => deleteProduct(item)}>
-                                <Trash2 size={15} /><span>Delete</span>
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
+              <>
+                {available.length > 0 && (
+                  <div className="inventory-grid">
+                    {available.map((item, index) => renderCard(item, index, false))}
+                  </div>
+                )}
+                {available.length > 0 && outOfStock.length > 0 && (
+                  <div className="inventory-divider" role="separator" aria-label="Out of stock products">
+                    <span>Out of Stock</span>
+                  </div>
+                )}
+                {outOfStock.length > 0 && (
+                  <div className="inventory-grid">
+                    {outOfStock.map((item, index) => renderCard(item, index, true))}
+                  </div>
+                )}
+              </>
             ) : (
               <div className="empty-state inventory-empty">
                 <Package size={26} />
@@ -160,7 +221,7 @@ export function InventoryPage({ isAdmin, openAddProduct, items, productsStatus, 
             )}
 
             <div className="table-footer">
-              <span>Showing <b>{visibleItems.length}</b> of <b>{items.length}</b> products</span>
+              <span>Showing <b>{visibleItems.length}</b> of <b>{items.length}</b> products{outOfStock.length > 0 ? ` · ${outOfStock.length} sold out` : ""}</span>
               <span><span className="live-dot" /> Saved to the store server</span>
             </div>
           </>

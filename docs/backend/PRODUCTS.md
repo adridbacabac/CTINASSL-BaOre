@@ -45,6 +45,8 @@ A product object has exactly these fields:
 
 `stockStatus` is derived and not stored: `out_of_stock` at 0, `low_stock` from 1 to 5, `in_stock` above 5 (Decision D11).
 
+Two products may share a `name`; only `sku` is unique (Decision D15). One record is one shade, so a lipstick sold in three shades is three records with the same name and three different SKUs. The inventory screen treats records with a matching name as one shade family and lists their stock together, ordered emptiest first.
+
 `search` matches name, SKU, category, or shade, case-insensitively, as plain text. `category` must be one of the six categories. Any other query parameter returns `400` with `Invalid request.`
 
 ## Validation

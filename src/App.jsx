@@ -18,6 +18,7 @@ import { Toast } from "./components/layout/Toast";
 import { Topbar } from "./components/layout/Topbar";
 import { AccountModal } from "./components/modals/AccountModal";
 import { MovementModal } from "./components/modals/MovementModal";
+import { ProductDetailModal } from "./components/modals/ProductDetailModal";
 import { ProductModal } from "./components/modals/ProductModal";
 import { DashboardPage } from "./components/pages/DashboardPage";
 import { InventoryPage } from "./components/pages/InventoryPage";
@@ -92,12 +93,18 @@ function AppShell() {
     handleLogout,
     productModal,
     setProductModal,
+    detailModal,
+    setDetailModal,
+    shadeFamily,
     editId,
     form,
     setForm,
     productFieldErrors,
     saveProduct,
     productPending,
+    openMovement,
+    openAddShade,
+    items,
     movementModal,
     setMovementModal,
     movementForm,
@@ -118,6 +125,10 @@ function AppShell() {
   } = useAppState();
 
   const activePage = pathname.replace(/^\//, "").split("/")[0] || "dashboard";
+  const nameSuggestions = React.useMemo(
+    () => [...new Set(items.map((item) => item.name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [items],
+  );
   const navItems = [
     { name: "Dashboard", id: "dashboard", icon: LayoutDashboard },
     { name: isAdmin ? "Inventory" : "Floor stock", id: "inventory", icon: Package },
@@ -155,12 +166,27 @@ function AppShell() {
         productModal={productModal}
         setProductModal={setProductModal}
         editId={editId}
+        shadeFamily={shadeFamily}
+        nameSuggestions={nameSuggestions}
         form={form}
         setForm={setForm}
         categories={categories}
         saveProduct={saveProduct}
         productPending={productPending}
         fieldErrors={productFieldErrors}
+      />
+      <ProductDetailModal
+        product={detailModal}
+        items={items}
+        isAdmin={isAdmin}
+        money={money}
+        stockStatus={stockStatus}
+        onStock={(shade) => {
+          setDetailModal(null);
+          openMovement(shade);
+        }}
+        onAddShade={openAddShade}
+        onClose={() => setDetailModal(null)}
       />
       <MovementModal
         movementModal={movementModal}
@@ -209,6 +235,7 @@ function DashboardRoute() {
     loadMovements,
     totalUnits,
     lowStockItems,
+    restockItems,
     outOfStockCount,
     inventoryValue,
     goTo,
@@ -227,6 +254,7 @@ function DashboardRoute() {
       loadMovements={loadMovements}
       totalUnits={totalUnits}
       lowStockItems={lowStockItems}
+      restockItems={restockItems}
       outOfStockCount={outOfStockCount}
       inventoryValue={inventoryValue}
       money={money}
@@ -243,6 +271,7 @@ function InventoryRoute() {
   const {
     isAdmin,
     openAddProduct,
+    openProductDetail,
     items,
     filteredItems,
     search,
@@ -263,6 +292,7 @@ function InventoryRoute() {
     <InventoryPage
       isAdmin={isAdmin}
       openAddProduct={openAddProduct}
+      openProductDetail={openProductDetail}
       items={items}
       money={money}
       filteredItems={filteredItems}

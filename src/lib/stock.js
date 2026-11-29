@@ -18,6 +18,22 @@ export function lowStockProducts(products) {
   return products.filter((product) => stockBand(product.quantity) === "low");
 }
 
+/**
+ * Everything that needs attention: sold out (0) and low stock (1–5), emptiest first.
+ *
+ * The dashboard's "needs a little love" list uses this, so a sold-out product can no
+ * longer disappear from the restock story. The stat cards still count the two bands
+ * separately, so "Low stock" (1–5) and "Out of stock" (0) never double-count.
+ */
+export function needsRestockProducts(products) {
+  return products
+    .filter((product) => {
+      const band = stockBand(product.quantity);
+      return band === "low" || band === "out";
+    })
+    .sort((a, b) => Number(a.quantity) - Number(b.quantity) || a.name.localeCompare(b.name));
+}
+
 export function catalogueTotals(products) {
   return products.reduce((totals, product) => {
     const units = Number(product.quantity);

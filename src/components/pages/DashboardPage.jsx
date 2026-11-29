@@ -2,7 +2,7 @@ import React from "react";
 import { AlertTriangle, Boxes, ChevronRight, CircleDollarSign, ClipboardList, Droplets, Eye, Heart, Package, PackageX, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import { activityView, catalogView, movementProductLabel } from "../../lib/products";
 
-export function DashboardPage({ isAdmin, items, productsStatus, productsError, movementsStatus, movementsError, loadProducts, loadMovements, totalUnits, lowStockItems, outOfStockCount, inventoryValue, money, stockStatus, goTo, myMovements, movementDelta, movementLabel }) {
+export function DashboardPage({ isAdmin, items, productsStatus, productsError, movementsStatus, movementsError, loadProducts, loadMovements, totalUnits, lowStockItems, restockItems, outOfStockCount, inventoryValue, money, stockStatus, goTo, myMovements, movementDelta, movementLabel }) {
   const productsView = catalogView(productsStatus, items);
   const movementsView = activityView(movementsStatus, myMovements);
   return (
@@ -93,20 +93,20 @@ export function DashboardPage({ isAdmin, items, productsStatus, productsError, m
             <div className="card-head">
               <div>
                 <h3>Needs a little love</h3>
-                <p>Products running low on stock.</p>
+                <p>Sold-out and low-stock shades, emptiest first.</p>
               </div>
-              <span className="alert-count">{lowStockItems.length}</span>
+              <span className="alert-count">{restockItems.length}</span>
             </div>
 
-            {lowStockItems.length ? (
+            {restockItems.length ? (
               <div className="list-stack small-stack">
-                {lowStockItems.slice(0, 4).map((item) => (
+                {restockItems.slice(0, 4).map((item) => (
                   <div className="low-row" key={item.id}>
                     <div>
                       <strong>{item.name}</strong>
-                      <span>{item.sku}</span>
+                      <span>{[item.shade, item.sku].filter(Boolean).join(" · ")}</span>
                     </div>
-                    <b>{item.quantity} left</b>
+                    <b className={item.quantity === 0 ? "sold-out" : ""}>{item.quantity === 0 ? "Sold out" : `${item.quantity} left`}</b>
                   </div>
                 ))}
               </div>

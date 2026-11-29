@@ -9,8 +9,12 @@ import { deriveStockStatus, Product } from "../src/models/Product.js";
 import { StockMovement } from "../src/models/StockMovement.js";
 import { User } from "../src/models/User.js";
 import { loadSeedConfig, runSeed, SeedConflictError } from "../src/seed/seed.js";
+import { starterProducts } from "../src/seed/catalog.js";
 
 const testUri = "mongodb://127.0.0.1:27017/baore_cosmetics_test?replicaSet=rs0";
+// Derived from the catalogue so adding a shade does not silently break these tests.
+const expectedProductCount = starterProducts.length;
+const expectedMovementCount = starterProducts.filter((product) => product.quantity > 0).length;
 const adminPassword = "TestOnly#Admin1";
 const employeePassword = "TestOnly#Staff1";
 const seedEnv = {
@@ -261,8 +265,8 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
 
     const first = await runSeed(seedEnv);
     assert.deepEqual(first.insertedUsers, ["admin", "employee"]);
-    assert.equal(first.insertedProducts.length, 8);
-    assert.equal(first.insertedMovements, 8);
+    assert.equal(first.insertedProducts.length, expectedProductCount);
+    assert.equal(first.insertedMovements, expectedMovementCount);
     assert.equal(first.insertedAdminGuard, true);
 
     let adminHash = "";
@@ -276,7 +280,7 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
       // Decision D12 applies to seeded stock too: every starter product begins with
       // one restock movement so its catalogue quantity has a history entry.
       const movements = await mongoose.connection.collection("stockMovements").find({}).toArray();
-      assert.equal(movements.length, 8);
+      assert.equal(movements.length, expectedMovementCount);
       const products = await Product.find({});
       const quantityBySku = new Map(products.map((product) => [product.sku, product.quantity]));
       for (const movement of movements) {
@@ -287,7 +291,7 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
         assert.equal(movement.quantity, movement.quantityAfter);
         assert.equal(String(movement.userId), String(admin._id));
       }
-      assert.equal(new Set(movements.map((movement) => movement.sku)).size, 8);
+      assert.equal(new Set(movements.map((movement) => movement.sku)).size, expectedMovementCount);
       assert.equal(await bcrypt.compare(adminPassword, adminHash), true);
       assert.equal(await bcrypt.compare(employeePassword, employeeHash), true);
       assert.notEqual(adminHash, adminPassword);
@@ -307,7 +311,7 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
     assert.deepEqual(second.insertedUsers, []);
     assert.deepEqual(second.skippedUsers, ["admin", "employee"]);
     assert.deepEqual(second.insertedProducts, []);
-    assert.equal(second.skippedProducts.length, 8);
+    assert.equal(second.skippedProducts.length, expectedProductCount);
     assert.equal(second.insertedAdminGuard, false);
 
     await useTestDb(async () => {
@@ -317,9 +321,9 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
       assert.equal(employee.passwordHash, employeeHash);
       assert.equal(await bcrypt.compare(adminPassword, admin.passwordHash), true);
       assert.equal(await bcrypt.compare("Replacement#Admin1", admin.passwordHash), false);
-      assert.equal(await mongoose.connection.collection("products").countDocuments(), 8);
+      assert.equal(await mongoose.connection.collection("products").countDocuments(), expectedProductCount);
       assert.equal(await mongoose.connection.collection("users").countDocuments(), 2);
-      assert.equal(await mongoose.connection.collection("stockMovements").countDocuments(), 8);
+      assert.equal(await mongoose.connection.collection("stockMovements").countDocuments(), expectedMovementCount);
     });
   });
 
@@ -333,7 +337,7 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
     await useTestDb(async () => {
       const product = await mongoose.connection.collection("products").findOne({ sku: "LIP-001" });
       assert.equal(product.price, 123.45);
-      assert.equal(await mongoose.connection.collection("products").countDocuments(), 8);
+      assert.equal(await mongoose.connection.collection("products").countDocuments(), expectedProductCount);
       const admin = await mongoose.connection.collection("users").findOne({ username: "admin" });
       assert.equal(admin.role, "admin");
     });

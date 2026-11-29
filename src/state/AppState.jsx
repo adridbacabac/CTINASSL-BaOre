@@ -37,6 +37,7 @@ import {
   applyMovement,
   createProductPayload,
   movementPayload,
+  nextSkuForCategory,
   openingStockNeedsRefresh,
   removeProduct,
   sortProducts,
@@ -45,7 +46,7 @@ import {
   validateMovementFields,
   validateProductFields,
 } from "../lib/products";
-import { catalogueTotals, lowStockProducts } from "../lib/stock";
+import { needsRestockProducts, catalogueTotals, lowStockProducts } from "../lib/stock";
 
 const AppStateContext = createContext(null);
 
@@ -82,6 +83,8 @@ export function AppStateProvider({ children }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All categories");
   const [productModal, setProductModal] = useState(false);
+  const [detailModal, setDetailModal] = useState(null);
+  const [shadeFamily, setShadeFamily] = useState(null);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(emptyProduct);
   const [productFieldErrors, setProductFieldErrors] = useState({});
@@ -164,6 +167,7 @@ export function AppStateProvider({ children }) {
 
   const totals = catalogueTotals(items);
   const lowStockItems = lowStockProducts(items);
+  const restockItems = needsRestockProducts(items);
   const myMovements = visibleMovements(movements, currentUser, "user");
   const totalUnits = totals.totalUnits;
   const inventoryValue = totals.inventoryValue;
@@ -221,6 +225,8 @@ export function AppStateProvider({ children }) {
     setLoginError("");
     setMobileOpen(false);
     setProductModal(false);
+    setDetailModal(null);
+    setShadeFamily(null);
     setMovementModal(null);
     setAccountModal(null);
     navigate("/login", { replace: true });
@@ -429,6 +435,7 @@ export function AppStateProvider({ children }) {
       rememberSession("unauthenticated", null);
       applySession({ status: "unauthenticated", user: null });
       setProductModal(false);
+      setDetailModal(null);
       setMovementModal(null);
       setAccountModal(null);
       setToast("Your session has ended. Sign in again.");
@@ -440,6 +447,7 @@ export function AppStateProvider({ children }) {
       applySession(session);
       if (session.status !== "authenticated" || session.user?.role !== currentUser?.role) {
         setProductModal(false);
+        setDetailModal(null);
         setMovementModal(null);
         setAccountModal(null);
         setToast(session.status === "authenticated" ? "Your access has changed." : "Your session has ended. Sign in again.");
@@ -453,7 +461,32 @@ export function AppStateProvider({ children }) {
   function openAddProduct() {
     if (!isAdmin || productsStatus !== "ready") return;
     setEditId(null);
+    setShadeFamily(null);
     setForm(emptyProduct);
+    setProductFieldErrors({});
+    setProductModal(true);
+  }
+
+  function openProductDetail(item) {
+    setDetailModal(item);
+  }
+
+  /**
+   * Adds another shade of an existing product. One record is one shade, so this is a
+   * normal create with the family name, category, price, and next free SKU filled in.
+   */
+  function openAddShade(item) {
+    if (!isAdmin || productsStatus !== "ready") return;
+    setDetailModal(null);
+    setEditId(null);
+    setShadeFamily(item.name);
+    setForm({
+      ...emptyProduct,
+      name: item.name,
+      category: item.category,
+      sku: nextSkuForCategory(items, item.category),
+      price: String(item.price),
+    });
     setProductFieldErrors({});
     setProductModal(true);
   }
@@ -461,6 +494,7 @@ export function AppStateProvider({ children }) {
   function openEditProduct(item) {
     if (!isAdmin) return;
     setEditId(item.id);
+    setShadeFamily(null);
     setForm({
       name: item.name,
       category: item.category,
@@ -513,9 +547,14 @@ export function AppStateProvider({ children }) {
       }
       setForm(emptyProduct);
       setEditId(null);
+      setShadeFamily(null);
       setProductFieldErrors({});
       setProductModal(false);
-      setToast(mode === "create" ? "Product added to inventory." : "Product updated.");
+      if (mode === "create") {
+        setToast(shadeFamily ? `Shade added to ${shadeFamily}.` : "Product added to inventory.");
+      } else {
+        setToast("Product updated.");
+      }
     } finally {
       setProductPending(false);
     }
@@ -534,6 +573,7 @@ export function AppStateProvider({ children }) {
         return;
       }
       setItems((prev) => removeProduct(prev, item.id));
+      setDetailModal((openProduct) => (openProduct?.id === item.id ? null : openProduct));
       setToast("Product deleted.");
     } finally {
       setProductPending(false);
@@ -609,6 +649,9 @@ export function AppStateProvider({ children }) {
     setFilter,
     productModal,
     setProductModal,
+    detailModal,
+    setDetailModal,
+    shadeFamily,
     editId,
     form,
     setForm,
@@ -637,6 +680,7 @@ export function AppStateProvider({ children }) {
     displayName,
     movementTypes,
     lowStockItems,
+    restockItems,
     outOfStockCount: totals.outOfStock,
     myMovements,
     totalUnits,
@@ -651,6 +695,8 @@ export function AppStateProvider({ children }) {
     saveAccount,
     removeAccount,
     openAddProduct,
+    openAddShade,
+    openProductDetail,
     openEditProduct,
     saveProduct,
     deleteProduct,

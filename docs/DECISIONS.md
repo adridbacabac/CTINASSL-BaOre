@@ -18,6 +18,7 @@ Approved decisions. These are recorded as specified and are not implemented by t
 | D12 | Creating a product with quantity greater than zero creates a `restock` movement with note `Opening stock` as part of the same atomic operation. |
 | D13 | Do not migrate browser localStorage data. The database starts from seed products and starter accounts. |
 | D14 | `dist/` is generated build output and must remain untracked. `.env` must be Git-ignored. |
+| D15 | One catalogue record is one shade, identified by its unique SKU. A product that comes in several shades is several records sharing the same `name`, so per-shade stock needs no separate variant collection and no extra migration. |
 
 Fixed rules:
 
