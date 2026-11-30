@@ -470,6 +470,15 @@ textarea { resize: vertical; }
   display: flex; justify-content: space-between; align-items: center; gap: 12px;
   padding: 14px 18px 18px; color: var(--muted); font-size: 12px;
 }
+.pagination-controls {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px 18px 18px; color: var(--muted); font-size: 12px;
+}
+.pagination-actions { display: flex; align-items: center; gap: 10px; }
+.pagination-actions label { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.pagination-actions select { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 7px 9px; color: var(--text); }
+.pagination-actions .secondary-btn { padding: 7px 10px; }
+.pagination-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
 .pill-chip { display: inline-flex; padding: 7px 10px; border-radius: 999px; background: rgba(138, 99, 216, 0.08); color: var(--purple); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .db-status { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
 .notice-box {
@@ -617,6 +626,7 @@ textarea { resize: vertical; }
 .profile-head span { color: var(--muted); }
 .profile-form { display: flex; flex-direction: column; gap: 16px; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.form-grid-full { grid-column: 1 / -1; }
 label { display: flex; flex-direction: column; gap: 7px; font-size: 13px; font-weight: 600; }
 input, select, textarea {
   border: 1px solid var(--line); border-radius: var(--radius-field); background: var(--field); padding: 12px 14px; color: var(--text); outline: none;
@@ -740,6 +750,8 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   .hero-banner { padding: 20px 18px; }
   .stats-grid, .form-grid { grid-template-columns: 1fr; }
   .toolbar { flex-direction: column; align-items: stretch; }
+  .pagination-controls, .pagination-actions { flex-direction: column; align-items: stretch; }
+  .pagination-actions { width: 100%; }
   .toolbar select { width: 100%; }
   .auth-panel { grid-template-columns: 1fr; }
   .auth-card { padding: 20px 18px 24px; }
@@ -1440,6 +1452,8 @@ a:focus-visible {
   overflow-wrap: anywhere;
 }
 .product-card-heading .stock-pill { flex: 0 0 auto; margin-top: 1px; }
+.product-card-status { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.product-card.is-archived { border-style: dashed; }
 .product-card-meta {
   display: flex;
   flex-direction: column;
@@ -1469,6 +1483,18 @@ a:focus-visible {
 .product-card-values span { color: var(--muted); font-size: 9px; }
 .product-card-values b { color: var(--purple); font-size: 14px; }
 .product-card-values small { color: var(--muted); font-size: 9px; font-weight: 500; }
+.product-expiry-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.product-expiry-summary b { color: var(--text); font-weight: 600; }
+.product-expiry-summary .expiry-flag { font-weight: 700; }
+.product-expiry-summary .expiry-flag.soon { color: var(--warning); }
+.product-expiry-summary .expiry-flag.expired { color: var(--danger); }
 .product-card-actions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
@@ -1676,6 +1702,34 @@ a:focus-visible {
 .shade-qty.qty-low { color: var(--warning); }
 .shade-qty.qty-out { color: var(--danger); }
 .shade-row .product-action { flex: 0 0 auto; padding: 6px 10px; }
+.batch-section-head { margin-top: 20px; }
+.batch-list { display: grid; gap: 7px; }
+.batch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.48);
+}
+.batch-row > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.batch-row strong { overflow-wrap: anywhere; font-size: 12px; }
+.batch-row > div span, .batch-quantity, .batch-empty { color: var(--muted); font-size: 11px; }
+.batch-empty { margin: 0; }
+.archive-detail-action {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.stock-pill.archived { color: var(--muted); background: rgba(99, 89, 113, 0.1); }
+.form-grid-hint { grid-column: 1 / -1; margin-top: -6px; }
+.movement-batch { display: block; min-width: 130px; font-size: 11px; }
 
 .low-row b.sold-out { color: var(--danger); }
 

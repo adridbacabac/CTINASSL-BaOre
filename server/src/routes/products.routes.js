@@ -8,10 +8,13 @@ export function createProductsRouter(env) {
   const router = Router();
   router.use(requireAuth(env));
 
+  router.get("/summary", requireAdminOrUser, asyncHandler(productsController.summary));
   router.get("/", requireAdminOrUser, asyncHandler(productsController.list));
   router.get("/:id", requireAdminOrUser, asyncHandler(productsController.get));
   router.post("/", requireAdmin, asyncHandler(productsController.create));
   router.patch("/:id", requireAdmin, asyncHandler(productsController.update));
+  router.post("/:id/archive", requireAdmin, asyncHandler(productsController.archive));
+  router.post("/:id/restore", requireAdmin, asyncHandler(productsController.restore));
   router.delete("/:id", requireAdmin, asyncHandler(productsController.remove));
 
   return router;

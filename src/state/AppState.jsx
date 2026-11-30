@@ -1,12 +1,13 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
+  archiveProductRequest,
   createAccountRequest,
   createProductRequest,
   deleteAccountRequest,
-  deleteProductRequest,
   listAccountsRequest,
+  listArchivedProductsRequest,
   listMovementsRequest,
   listMyMovementsRequest,
   listProductsRequest,
@@ -15,8 +16,10 @@ import {
   recordMovementRequest,
   rememberSession,
   resetAccountPasswordRequest,
+  restoreProductRequest,
   restoreSession,
   retrySession,
+  productSummaryRequest,
   updateAccountRequest,
   updateProductRequest,
 } from "../lib/api";
@@ -32,23 +35,38 @@ import {
   validateAccountForm,
   visibleMovements,
 } from "../lib/accounts";
-import { emptyProduct, emptyAccount, employeeMovementTypes, adminMovementTypes, PRODUCT_BRAND } from "../lib/constants";
 import {
-  applyMovement,
+  DEFAULT_PAGE_SIZE,
+  emptyProduct,
+  emptyAccount,
+  employeeMovementTypes,
+  adminMovementTypes,
+  PRODUCT_BRAND,
+  SKU_PREFIX_BY_CATEGORY,
+} from "../lib/constants";
+import {
   createProductPayload,
   movementPayload,
-  nextSkuForCategory,
   openingStockNeedsRefresh,
-  removeProduct,
   sortProducts,
   updateProductPayload,
-  upsertProduct,
   validateMovementFields,
   validateProductFields,
 } from "../lib/products";
-import { needsRestockProducts, catalogueTotals, lowStockProducts } from "../lib/stock";
 
 const AppStateContext = createContext(null);
+const emptySummary = {
+  productCount: 0,
+  totalUnits: 0,
+  inventoryValue: 0,
+  lowStockCount: 0,
+  outOfStockCount: 0,
+  restockCount: 0,
+  nextSkus: Object.fromEntries(Object.entries(SKU_PREFIX_BY_CATEGORY).map(([category, prefix]) => [category, `${prefix}-001`])),
+  recentProducts: [],
+  restockProducts: [],
+};
+const emptyPagination = { page: 1, pageSize: DEFAULT_PAGE_SIZE, totalItems: 0, totalPages: 0 };
 
 export function AppStateProvider({ children }) {
   const navigate = useNavigate();
@@ -57,12 +75,28 @@ export function AppStateProvider({ children }) {
   const [items, setItems] = useState([]);
   const [productsStatus, setProductsStatus] = useState("idle");
   const [productsError, setProductsError] = useState("");
+  const [productSummary, setProductSummary] = useState(emptySummary);
+  const [summaryStatus, setSummaryStatus] = useState("idle");
+  const [summaryError, setSummaryError] = useState("");
+  const [productPagination, setProductPagination] = useState(emptyPagination);
+  const [archivedItems, setArchivedItems] = useState([]);
+  const [archivedProductsStatus, setArchivedProductsStatus] = useState("idle");
+  const [archivedProductsError, setArchivedProductsError] = useState("");
+  const [archivedPagination, setArchivedPagination] = useState(emptyPagination);
+  const [archiveView, setArchiveView] = useState(false);
   const [productPending, setProductPending] = useState(false);
   const [movements, setMovements] = useState([]);
   const [movementsStatus, setMovementsStatus] = useState("idle");
   const [movementsError, setMovementsError] = useState("");
+  const [movementsPagination, setMovementsPagination] = useState(emptyPagination);
   const [movementPending, setMovementPending] = useState(false);
-  const catalogRequest = useRef(0);
+  const productRequest = useRef(0);
+  const summaryRequest = useRef(0);
+  const archivedRequest = useRef(0);
+  const movementRequest = useRef(0);
+  const productQuery = useRef({ page: 1, pageSize: DEFAULT_PAGE_SIZE });
+  const archivedQuery = useRef({ page: 1, pageSize: DEFAULT_PAGE_SIZE, archived: "true" });
+  const movementQuery = useRef({ page: 1, pageSize: DEFAULT_PAGE_SIZE });
 
   // Team accounts
   const [accounts, setAccounts] = useState([]);
@@ -89,7 +123,7 @@ export function AppStateProvider({ children }) {
   const [form, setForm] = useState(emptyProduct);
   const [productFieldErrors, setProductFieldErrors] = useState({});
   const [movementModal, setMovementModal] = useState(null);
-  const [movementForm, setMovementForm] = useState({ type: "sale", quantity: "", note: "", direction: "out" });
+  const [movementForm, setMovementForm] = useState({ type: "sale", quantity: "", note: "", direction: "out", batchCode: "", expiryDate: "" });
   const [movementFieldErrors, setMovementFieldErrors] = useState({});
   const [accountModal, setAccountModal] = useState(null);
   const [accountFieldErrors, setAccountFieldErrors] = useState({});
@@ -153,33 +187,40 @@ export function AppStateProvider({ children }) {
 
   useEffect(() => {
     if (authStatus !== "authenticated" || !currentUser?.id) {
-      catalogRequest.current += 1;
+      productRequest.current += 1;
+      summaryRequest.current += 1;
+      archivedRequest.current += 1;
+      movementRequest.current += 1;
       setItems([]);
       setProductsStatus("idle");
       setProductsError("");
+      setProductSummary(emptySummary);
+      setSummaryStatus("idle");
+      setSummaryError("");
+      setProductPagination(emptyPagination);
+      setArchivedItems([]);
+      setArchivedProductsStatus("idle");
+      setArchivedProductsError("");
+      setArchivedPagination(emptyPagination);
+      setArchiveView(false);
       setMovements([]);
       setMovementsStatus("idle");
       setMovementsError("");
+      setMovementsPagination(emptyPagination);
       return;
     }
+    archivedRequest.current += 1;
+    setArchivedItems([]);
+    setArchivedProductsStatus("idle");
+    setArchivedProductsError("");
+    setArchiveView(false);
+    productQuery.current = { page: 1, pageSize: DEFAULT_PAGE_SIZE };
+    archivedQuery.current = { page: 1, pageSize: DEFAULT_PAGE_SIZE, archived: "true" };
+    movementQuery.current = { page: 1, pageSize: DEFAULT_PAGE_SIZE };
     loadCatalog(currentUser.role);
   }, [authStatus, currentUser?.id, currentUser?.role]);
 
-  const totals = catalogueTotals(items);
-  const lowStockItems = lowStockProducts(items);
-  const restockItems = needsRestockProducts(items);
   const myMovements = visibleMovements(movements, currentUser, "user");
-  const totalUnits = totals.totalUnits;
-  const inventoryValue = totals.inventoryValue;
-
-  const filteredItems = useMemo(() => {
-    return items.filter((item) => {
-      const matchesFilter = filter === "All categories" || item.category === filter;
-      const haystack = `${item.name} ${item.sku} ${item.category} ${item.shade}`.toLowerCase();
-      return matchesFilter && haystack.includes(search.toLowerCase());
-    });
-  }, [items, filter, search]);
-
   function goTo(nextPage) {
     navigate(`/${nextPage}`);
     setMobileOpen(false);
@@ -373,40 +414,83 @@ export function AppStateProvider({ children }) {
     }
   }
 
-  async function loadCatalog(role) {
-    const requestId = catalogRequest.current + 1;
-    catalogRequest.current = requestId;
+  async function loadProductPage(options = {}) {
+    const query = { page: 1, pageSize: DEFAULT_PAGE_SIZE, ...options };
+    productQuery.current = query;
+    const requestId = productRequest.current + 1;
+    productRequest.current = requestId;
     setProductsStatus("loading");
     setProductsError("");
-    setMovementsStatus("loading");
-    setMovementsError("");
-    const [productsResult, movementsResult] = await Promise.all([
-      listProductsRequest(),
-      role === "admin" ? listMovementsRequest() : listMyMovementsRequest(),
-    ]);
-    if (catalogRequest.current !== requestId) return;
+    const productsResult = await listProductsRequest(query);
+    if (productRequest.current !== requestId) return;
     if (!productsResult.ok) {
       if (await handleSessionFailure(productsResult)) return;
       setProductsStatus("error");
       setProductsError(productsResult.error);
-    } else {
-      setItems(sortProducts(productsResult.products));
-      setProductsStatus("ready");
+      return null;
     }
-    if (!movementsResult.ok) {
-      if (await handleSessionFailure(movementsResult)) return;
-      setMovementsStatus("error");
-      setMovementsError(movementsResult.error);
-    } else {
-      setMovements(movementsResult.movements);
-      setMovementsStatus("ready");
-    }
+    setItems(sortProducts(productsResult.products));
+    setProductPagination(productsResult.pagination);
+    setProductsStatus("ready");
+    return productsResult.pagination;
   }
 
-  async function refreshMovements(role) {
-    const requestId = catalogRequest.current;
-    const result = role === "admin" ? await listMovementsRequest() : await listMyMovementsRequest();
-    if (catalogRequest.current !== requestId) return "stale";
+  async function loadProductSummary() {
+    const requestId = summaryRequest.current + 1;
+    summaryRequest.current = requestId;
+    setSummaryStatus("loading");
+    setSummaryError("");
+    const result = await productSummaryRequest();
+    if (summaryRequest.current !== requestId) return;
+    if (!result.ok) {
+      if (await handleSessionFailure(result)) return;
+      setSummaryStatus("error");
+      setSummaryError(result.error);
+      return null;
+    }
+    setProductSummary(result.summary);
+    setSummaryStatus("ready");
+    return result.summary;
+  }
+
+  async function loadArchivedProducts(options = {}) {
+    if (!isAdmin) return;
+    const query = { page: 1, pageSize: DEFAULT_PAGE_SIZE, archived: "true", ...options };
+    archivedQuery.current = query;
+    const requestId = archivedRequest.current + 1;
+    archivedRequest.current = requestId;
+    setArchivedProductsStatus("loading");
+    setArchivedProductsError("");
+    const result = await listArchivedProductsRequest(query);
+    if (archivedRequest.current !== requestId) return;
+    if (!result.ok) {
+      if (await handleSessionFailure(result)) return;
+      setArchivedProductsStatus("error");
+      setArchivedProductsError(result.error);
+      return null;
+    }
+    setArchivedItems(sortProducts(result.products));
+    setArchivedPagination(result.pagination);
+    setArchivedProductsStatus("ready");
+    return result.pagination;
+  }
+
+  function changeArchiveView(nextView) {
+    setArchiveView(nextView);
+    setDetailModal(null);
+  }
+
+  async function loadMovementPage(options = {}, role = currentUser?.role) {
+    const query = { page: 1, pageSize: DEFAULT_PAGE_SIZE, ...options };
+    movementQuery.current = query;
+    const requestId = movementRequest.current + 1;
+    movementRequest.current = requestId;
+    setMovementsStatus("loading");
+    setMovementsError("");
+    const result = role === "admin"
+      ? await listMovementsRequest(query)
+      : await listMyMovementsRequest(query);
+    if (movementRequest.current !== requestId) return "stale";
     if (!result.ok) {
       if (await handleSessionFailure(result)) return "session";
       setMovementsStatus("error");
@@ -414,9 +498,22 @@ export function AppStateProvider({ children }) {
       return "error";
     }
     setMovements(result.movements);
+    setMovementsPagination(result.pagination);
     setMovementsStatus("ready");
     setMovementsError("");
     return "ready";
+  }
+
+  async function loadCatalog(role) {
+    await Promise.all([
+      loadProductPage({ page: 1, pageSize: DEFAULT_PAGE_SIZE }),
+      loadProductSummary(),
+      loadMovementPage({ page: 1, pageSize: DEFAULT_PAGE_SIZE }, role),
+    ]);
+  }
+
+  async function refreshMovements(role) {
+    return loadMovementPage(movementQuery.current, role);
   }
 
   /**
@@ -424,10 +521,25 @@ export function AppStateProvider({ children }) {
    * retry button; `loadCatalog` would also refetch the product catalogue that
    * screen never renders.
    */
-  async function loadMovements() {
-    setMovementsStatus("loading");
-    setMovementsError("");
-    await refreshMovements(currentUser?.role);
+  async function loadMovements(options = {}) {
+    return loadMovementPage(options);
+  }
+
+  const loadProductPageRef = useRef(loadProductPage);
+  const loadArchivedProductsRef = useRef(loadArchivedProducts);
+  const loadMovementPageRef = useRef(loadMovements);
+  loadProductPageRef.current = loadProductPage;
+  loadArchivedProductsRef.current = loadArchivedProducts;
+  loadMovementPageRef.current = loadMovements;
+  const loadProducts = React.useCallback((options) => loadProductPageRef.current(options), []);
+  const loadArchives = React.useCallback((options) => loadArchivedProductsRef.current(options), []);
+  const loadMovementsPage = React.useCallback((options) => loadMovementPageRef.current(options), []);
+
+  async function refreshProductData() {
+    await Promise.all([
+      loadProductPage(productQuery.current),
+      loadProductSummary(),
+    ]);
   }
 
   async function handleSessionFailure(result) {
@@ -475,8 +587,18 @@ export function AppStateProvider({ children }) {
    * Adds another shade of an existing product. One record is one shade, so this is a
    * normal create with the family name, category, price, and next free SKU filled in.
    */
-  function openAddShade(item) {
+  async function openAddShade(item) {
     if (!isAdmin || productsStatus !== "ready") return;
+    const summary = summaryStatus === "ready" ? productSummary : await loadProductSummary();
+    if (!summary) {
+      setToast(summaryError || "Could not load a SKU suggestion. Try again.");
+      return;
+    }
+    const sku = summary.nextSkus[item.category];
+    if (!sku) {
+      setToast("No available SKU remains for this category.");
+      return;
+    }
     setDetailModal(null);
     setEditId(null);
     setShadeFamily(item.name);
@@ -484,8 +606,9 @@ export function AppStateProvider({ children }) {
       ...emptyProduct,
       name: item.name,
       category: item.category,
-      sku: nextSkuForCategory(items, item.category),
+      sku,
       price: String(item.price),
+      reorderPoint: String(item.reorderPoint),
     });
     setProductFieldErrors({});
     setProductModal(true);
@@ -500,6 +623,7 @@ export function AppStateProvider({ children }) {
       category: item.category,
       sku: item.sku,
       quantity: String(item.quantity),
+      reorderPoint: String(item.reorderPoint),
       price: String(item.price),
       brand: PRODUCT_BRAND,
       shade: item.shade || "",
@@ -537,13 +661,12 @@ export function AppStateProvider({ children }) {
       if (!result.ok) {
         if (await handleSessionFailure(result)) return;
         setToast(result.error);
-        if (result.status === 404 || result.status === 409) loadCatalog(currentUser.role);
+        if (result.status === 404 || result.status === 409) refreshProductData();
         return;
       }
-      setItems((prev) => upsertProduct(prev, result.product));
+      await refreshProductData();
       if (mode === "create" && openingStockNeedsRefresh(result.product)) {
-        const refreshed = await refreshMovements(currentUser.role);
-        if (refreshed === "session") return;
+        await refreshMovements(currentUser.role);
       }
       setForm(emptyProduct);
       setEditId(null);
@@ -560,21 +683,46 @@ export function AppStateProvider({ children }) {
     }
   }
 
-  async function deleteProduct(item) {
+  async function archiveProduct(item) {
     if (!isAdmin || productPending) return;
-    if (!window.confirm(`Delete ${item.name}?`)) return;
+    if (!window.confirm(`Archive ${item.name}? It will leave active inventory but can be restored anytime.`)) return;
     setProductPending(true);
     try {
-      const result = await deleteProductRequest(item.id);
+      const result = await archiveProductRequest(item.id);
       if (!result.ok) {
         if (await handleSessionFailure(result)) return;
         setToast(result.error);
-        if (result.status === 404) loadCatalog(currentUser.role);
+        if (result.status === 404 || result.status === 409) refreshProductData();
         return;
       }
-      setItems((prev) => removeProduct(prev, item.id));
+      await Promise.all([
+        refreshProductData(),
+        loadArchivedProducts(archivedQuery.current),
+      ]);
       setDetailModal((openProduct) => (openProduct?.id === item.id ? null : openProduct));
-      setToast("Product deleted.");
+      setToast("Product archived. Restore it anytime from Archived products.");
+    } finally {
+      setProductPending(false);
+    }
+  }
+
+  async function restoreProduct(item) {
+    if (!isAdmin || productPending) return;
+    setProductPending(true);
+    try {
+      const result = await restoreProductRequest(item.id);
+      if (!result.ok) {
+        if (await handleSessionFailure(result)) return;
+        setToast(result.error);
+        if (result.status === 404 || result.status === 409) loadArchivedProducts(archivedQuery.current);
+        return;
+      }
+      await Promise.all([
+        loadArchivedProducts(archivedQuery.current),
+        refreshProductData(),
+      ]);
+      setDetailModal((openProduct) => (openProduct?.id === item.id ? null : openProduct));
+      setToast("Product restored to active inventory.");
     } finally {
       setProductPending(false);
     }
@@ -588,6 +736,8 @@ export function AppStateProvider({ children }) {
       quantity: "",
       note: "",
       direction: "out",
+      batchCode: "",
+      expiryDate: "",
     });
   }
 
@@ -607,12 +757,14 @@ export function AppStateProvider({ children }) {
       if (!result.ok) {
         if (await handleSessionFailure(result)) return;
         setToast(result.error);
-        if (result.status === 404 || result.status === 409) loadCatalog(currentUser.role);
+        if (result.status === 404 || result.status === 409) refreshProductData();
         return;
       }
-      setItems((prev) => applyMovement(prev, result.movement));
-      setMovements((prev) => [result.movement, ...prev.filter((movement) => movement.id !== result.movement.id)]);
-      setMovementsStatus("ready");
+      await Promise.all([
+        loadProductPage(productQuery.current),
+        loadProductSummary(),
+        refreshMovements(currentUser.role),
+      ]);
       setMovementFieldErrors({});
       setMovementModal(null);
       setToast("Stock movement saved.");
@@ -623,10 +775,22 @@ export function AppStateProvider({ children }) {
 
   const value = {
     items,
+    archivedItems,
+    productSummary,
+    summaryStatus,
+    summaryError,
+    productPagination,
+    archivedProductsStatus,
+    archivedProductsError,
+    archivedPagination,
+    loadArchivedProducts: loadArchives,
+    archiveView,
+    setArchiveView: changeArchiveView,
     productsStatus,
     productsError,
     productPending,
-    loadProducts: () => loadCatalog(currentUser?.role),
+    loadProducts,
+    loadProductSummary,
     accounts,
     accountsStatus,
     accountsError,
@@ -635,8 +799,9 @@ export function AppStateProvider({ children }) {
     movements,
     movementsStatus,
     movementsError,
+    movementsPagination,
     movementPending,
-    loadMovements,
+    loadMovements: loadMovementsPage,
     username,
     setUsername,
     password,
@@ -679,13 +844,7 @@ export function AppStateProvider({ children }) {
     isAdmin,
     displayName,
     movementTypes,
-    lowStockItems,
-    restockItems,
-    outOfStockCount: totals.outOfStock,
     myMovements,
-    totalUnits,
-    inventoryValue,
-    filteredItems,
     goTo,
     handleLogin,
     handleLogout,
@@ -699,7 +858,8 @@ export function AppStateProvider({ children }) {
     openProductDetail,
     openEditProduct,
     saveProduct,
-    deleteProduct,
+    archiveProduct,
+    restoreProduct,
     openMovement,
     saveMovement,
   };

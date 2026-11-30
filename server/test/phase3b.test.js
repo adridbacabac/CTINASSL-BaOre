@@ -9,12 +9,13 @@ import { deriveStockStatus, Product } from "../src/models/Product.js";
 import { StockMovement } from "../src/models/StockMovement.js";
 import { User } from "../src/models/User.js";
 import { loadSeedConfig, runSeed, SeedConflictError } from "../src/seed/seed.js";
-import { starterProducts } from "../src/seed/catalog.js";
+import { starterDemoMovements, starterProducts } from "../src/seed/catalog.js";
 
 const testUri = "mongodb://127.0.0.1:27017/baore_cosmetics_test?replicaSet=rs0";
-// Derived from the catalogue so adding a shade does not silently break these tests.
+// Derived from the canonical demo catalogue so seeded data changes stay covered.
 const expectedProductCount = starterProducts.length;
-const expectedMovementCount = starterProducts.filter((product) => product.quantity > 0).length;
+const expectedOpeningMovementCount = starterProducts.filter((product) => product.quantity > 0).length;
+const expectedMovementCount = expectedOpeningMovementCount + starterDemoMovements.length;
 const adminPassword = "TestOnly#Admin1";
 const employeePassword = "TestOnly#Staff1";
 const seedEnv = {
@@ -116,13 +117,19 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
     const product = new Product(productInput({ sku: "LIP-100", price: 399.5 }));
     await product.validate();
     assert.equal(product.sku, "LIP-100");
+    assert.equal(new Product(productInput({ reorderPoint: 0 })).reorderPoint, 0);
     assert.equal(product.stockStatus, "in_stock");
     assert.equal(product.schema.path("status"), undefined);
     assert.equal(product.schema.path("stockStatus"), undefined);
     assert.equal(deriveStockStatus(0), "out_of_stock");
+    assert.equal(product.reorderPoint, 5);
     assert.equal(deriveStockStatus(1), "low_stock");
     assert.equal(deriveStockStatus(5), "low_stock");
     assert.equal(deriveStockStatus(6), "in_stock");
+    assert.equal(deriveStockStatus(20, 25), "low_stock");
+    assert.equal(deriveStockStatus(20, 10), "in_stock");
+    assert.equal(deriveStockStatus(0, 0), "out_of_stock");
+    assert.equal(deriveStockStatus(1, 0), "in_stock");
 
     await assert.rejects(new Product(productInput({ category: "Nails" })).validate(), /category/);
     await assert.rejects(new Product(productInput({ sku: "lip-100" })).validate(), /SKU/);
@@ -132,6 +139,9 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
     await assert.rejects(new Product(productInput({ brand: "Other" })).validate(), /Ba'Oré/);
     await assert.rejects(new Product(productInput({ quantity: -1 })).validate(), /quantity/i);
     await assert.rejects(new Product(productInput({ quantity: 1.5 })).validate(), /whole number/);
+    await assert.rejects(new Product(productInput({ reorderPoint: -1 })).validate(), /reorderPoint/i);
+    await assert.rejects(new Product(productInput({ reorderPoint: 1.5 })).validate(), /whole number/);
+    await assert.rejects(new Product(productInput({ reorderPoint: 100_000 })).validate(), /reorderPoint/i);
     await assert.rejects(new Product(productInput({ price: -1 })).validate(), /price/i);
     await assert.rejects(new Product(productInput({ price: 10.111 })).validate(), /decimal/);
     await assert.rejects(new Product(productInput({ price: 399.555 })).validate(), /decimal/);
@@ -277,21 +287,50 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
       adminHash = admin.passwordHash;
       employeeHash = employee.passwordHash;
 
-      // Decision D12 applies to seeded stock too: every starter product begins with
-      // one restock movement so its catalogue quantity has a history entry.
       const movements = await mongoose.connection.collection("stockMovements").find({}).toArray();
       assert.equal(movements.length, expectedMovementCount);
       const products = await Product.find({});
       const quantityBySku = new Map(products.map((product) => [product.sku, product.quantity]));
-      for (const movement of movements) {
+      for (const product of products) {
+        assert.equal(
+          product.batches.reduce((total, batch) => total + batch.quantity, 0),
+          product.quantity,
+        );
+      }
+
+      const openingMovements = movements.filter((movement) => movement.note === "Opening stock");
+      assert.equal(openingMovements.length, expectedOpeningMovementCount);
+      for (const movement of openingMovements) {
         assert.equal(movement.type, "restock");
-        assert.equal(movement.note, "Opening stock");
         assert.equal(movement.quantityBefore, 0);
         assert.equal(movement.quantityAfter, quantityBySku.get(movement.sku));
         assert.equal(movement.quantity, movement.quantityAfter);
+        assert.equal(
+          movement.batchAllocations.reduce((total, allocation) => total + allocation.quantity, 0),
+          movement.quantity,
+        );
         assert.equal(String(movement.userId), String(admin._id));
       }
-      assert.equal(new Set(movements.map((movement) => movement.sku)).size, expectedMovementCount);
+      const demoMovements = movements.filter((movement) => movement.note !== "Opening stock");
+      assert.equal(demoMovements.length, starterDemoMovements.length);
+      for (const expected of starterDemoMovements) {
+        const movement = demoMovements.find((entry) => (
+          entry.sku === expected.sku
+          && entry.type === expected.type
+          && entry.note === expected.note
+        ));
+        assert.ok(movement, `Missing demo movement: ${expected.type} for ${expected.sku}`);
+        assert.equal(movement.quantityBefore, expected.quantityBefore);
+        assert.equal(movement.quantityAfter, expected.quantityAfter);
+        assert.equal(
+          movement.batchAllocations.reduce((total, allocation) => total + allocation.quantity, 0),
+          movement.quantity,
+        );
+      }
+      assert.deepEqual(
+        [...new Set(demoMovements.map((movement) => movement.type))].sort(),
+        ["adjustment", "restock", "return", "sale", "stock_in", "stock_out"],
+      );
       assert.equal(await bcrypt.compare(adminPassword, adminHash), true);
       assert.equal(await bcrypt.compare(employeePassword, employeeHash), true);
       assert.notEqual(adminHash, adminPassword);
@@ -312,6 +351,7 @@ describe("phase 3b models and seed", { concurrency: 1 }, () => {
     assert.deepEqual(second.skippedUsers, ["admin", "employee"]);
     assert.deepEqual(second.insertedProducts, []);
     assert.equal(second.skippedProducts.length, expectedProductCount);
+    assert.equal(second.insertedMovements, 0);
     assert.equal(second.insertedAdminGuard, false);
 
     await useTestDb(async () => {

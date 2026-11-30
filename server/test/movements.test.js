@@ -119,7 +119,7 @@ describe("stock movement API", { concurrency: 1 }, () => {
     const productId = String(lipstick._id);
 
     const stockIn = await request(app).post("/api/movements").set("Cookie", cookie)
-      .send({ productId, type: "stock_in", quantity: 3, note: "  Received  " });
+      .send({ productId, type: "stock_in", quantity: 3, note: "  Received  ", batchCode: "EMP-01", expiryDate: "2027-01-31" });
     assert.equal(stockIn.status, 201);
     assert.equal(stockIn.body.movement.type, "stock_in");
     assert.equal(stockIn.body.movement.quantity, 3);
@@ -140,7 +140,12 @@ describe("stock movement API", { concurrency: 1 }, () => {
     assert.equal((await Product.findById(lipstick._id)).quantity, 9);
 
     for (const type of ["restock", "sale", "return"]) {
-      const denied = await request(app).post("/api/movements").set("Cookie", cookie).send({ productId, type, quantity: 1 });
+      const denied = await request(app).post("/api/movements").set("Cookie", cookie).send({
+        productId,
+        type,
+        quantity: 1,
+        ...(type === "restock" || type === "return" ? { batchCode: "DENIED", expiryDate: "2027-01-31" } : {}),
+      });
       assert.equal(denied.status, 403, type);
       assert.deepEqual(denied.body, { error: "You do not have access to this action." });
     }
@@ -160,9 +165,9 @@ describe("stock movement API", { concurrency: 1 }, () => {
     const cookie = cookieFor(admin);
     const productId = String(lipstick._id);
     const cases = [
-      [{ type: "restock", quantity: 5, note: "Shipment" }, 15],
+      [{ type: "restock", quantity: 5, note: "Shipment", batchCode: "LOT-01", expiryDate: "2027-01-31" }, 15],
       [{ type: "sale", quantity: 2 }, 13],
-      [{ type: "return", quantity: 1 }, 14],
+      [{ type: "return", quantity: 1, batchCode: "RETURN-01", expiryDate: "2027-02-28" }, 14],
       [{ type: "adjustment", quantity: 3, direction: "out" }, 11],
       [{ type: "adjustment", quantity: 2, direction: "in" }, 13],
     ];
@@ -181,7 +186,12 @@ describe("stock movement API", { concurrency: 1 }, () => {
     assert.ok(stored.updatedAt > lipstick.updatedAt);
 
     for (const type of ["stock_in", "stock_out"]) {
-      const denied = await request(app).post("/api/movements").set("Cookie", cookie).send({ productId, type, quantity: 1 });
+      const denied = await request(app).post("/api/movements").set("Cookie", cookie).send({
+        productId,
+        type,
+        quantity: 1,
+        ...(type === "stock_in" ? { batchCode: "DENIED", expiryDate: "2027-01-31" } : {}),
+      });
       assert.equal(denied.status, 403, type);
     }
     assert.equal((await Product.findById(lipstick._id)).quantity, 13);
@@ -195,6 +205,35 @@ describe("stock movement API", { concurrency: 1 }, () => {
     assert.equal(mine.body.movements.length, 5);
     const employeeMine = await request(app).get("/api/movements/mine").set("Cookie", cookieFor(employee));
     assert.deepEqual(employeeMine.body.movements, []);
+  });
+
+  test("paginates movement history and keeps search totals and page boundaries accurate", async () => {
+    const records = Array.from({ length: 27 }, (_, index) => ({
+      productId: lipstick._id,
+      userId: admin._id,
+      type: "sale",
+      quantity: 1,
+      quantityBefore: 10,
+      quantityAfter: 9,
+      productName: "Velvet Matte Lipstick",
+      sku: "LIP-001",
+      note: `History ${index + 1}`,
+      createdAt: new Date(Date.UTC(2026, 0, index + 1)),
+    }));
+    await StockMovement.insertMany(records);
+    const cookie = cookieFor(admin);
+    const first = await request(app).get("/api/movements").query({ page: 1, pageSize: 25 }).set("Cookie", cookie);
+    const second = await request(app).get("/api/movements").query({ page: 2, pageSize: 25 }).set("Cookie", cookie);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.movements.length, 25);
+    assert.deepEqual(first.body.pagination, { page: 1, pageSize: 25, totalItems: 27, totalPages: 2 });
+    assert.equal(second.body.movements.length, 2);
+    assert.equal(second.body.pagination.page, 2);
+    assert.equal(new Set([...first.body.movements, ...second.body.movements].map((movement) => movement.id)).size, 27);
+    const clamped = await request(app).get("/api/movements").query({ page: 100 }).set("Cookie", cookie);
+    assert.equal(clamped.body.pagination.page, 2);
+    const searched = await request(app).get("/api/movements").query({ search: "History 1" }).set("Cookie", cookie);
+    assert.equal(searched.body.pagination.totalItems, 11);
   });
 
   test("rejects invalid input without changing stock", async () => {
@@ -217,6 +256,11 @@ describe("stock movement API", { concurrency: 1 }, () => {
       [{ productId, type: "sale", quantity: 1, quantityAfter: 0 }, "Invalid request."],
       [{ productId, type: "sale", quantity: 1, note: 12 }, "Note must be text."],
       [{ productId, type: "sale", quantity: 1, note: "n".repeat(501) }, /Note must be 500 characters/],
+      [{ productId, type: "restock", quantity: 1 }, /Batch \/ lot code is required/],
+      [{ productId, type: "stock_in", quantity: 1, batchCode: "LOT-01" }, /Expiry date is required/],
+      [{ productId, type: "restock", quantity: 1, batchCode: "LOT-01", expiryDate: "2027-02-30" }, /valid calendar date/],
+      [{ productId, type: "restock", quantity: 1, batchCode: "LOT-01", expiryDate: "2024-12-31" }, /from 2025 to 2050/],
+      [{ productId, type: "restock", quantity: 1, batchCode: "LOT-01", expiryDate: "2051-01-01" }, /from 2025 to 2050/],
     ];
     for (const [body, message] of cases) {
       const response = await request(app).post("/api/movements").set("Cookie", cookie).send(body);
@@ -256,7 +300,19 @@ describe("stock movement API", { concurrency: 1 }, () => {
     assert.equal(await StockMovement.countDocuments(), 1);
   });
 
-  test("keeps the original snapshots after a rename and a delete", async () => {
+  test("archived products cannot receive stock movements", async () => {
+    const productId = String(lipstick._id);
+    const archived = await request(app).post(`/api/products/${productId}/archive`).set("Cookie", cookieFor(admin));
+    assert.equal(archived.status, 200);
+    const response = await request(app).post("/api/movements").set("Cookie", cookieFor(employee))
+      .send({ productId, type: "stock_out", quantity: 1 });
+    assert.equal(response.status, 409);
+    assert.deepEqual(response.body, { error: "Archived products must be restored before stock can be changed." });
+    assert.equal((await Product.findById(lipstick._id)).quantity, 10);
+    assert.equal(await StockMovement.countDocuments(), 0);
+  });
+
+  test("keeps the original snapshots after a rename and archive", async () => {
     const cookie = cookieFor(admin);
     const productId = String(lipstick._id);
     const recorded = await request(app).post("/api/movements").set("Cookie", cookie)
@@ -267,7 +323,7 @@ describe("stock movement API", { concurrency: 1 }, () => {
       .send({ name: "Renamed Lipstick", sku: "LIP-100" });
     assert.equal(renamed.status, 200);
     const later = await request(app).post("/api/movements").set("Cookie", cookie)
-      .send({ productId, type: "restock", quantity: 1 });
+      .send({ productId, type: "restock", quantity: 1, batchCode: "LOT-02", expiryDate: "2027-03-31" });
     assert.equal(later.body.movement.productName, "Renamed Lipstick");
     assert.equal(later.body.movement.sku, "LIP-100");
 
@@ -285,13 +341,15 @@ describe("stock movement API", { concurrency: 1 }, () => {
     assert.equal(sale.note, "Counter sale");
     assert.equal(restock.productName, "Renamed Lipstick");
     assert.equal(restock.sku, "LIP-100");
-    assert.equal(await Product.exists({ _id: lipstick._id }), null);
+    const archived = await Product.findById(lipstick._id);
+    assert.ok(archived.archivedAt);
+    assert.equal(archived.name, "Renamed Lipstick");
   });
 
   test("a failed movement insert rolls the quantity back", async () => {
     await rejectAllMovementInserts();
     const response = await request(app).post("/api/movements").set("Cookie", cookieFor(employee))
-      .send({ productId: String(lipstick._id), type: "stock_in", quantity: 4 });
+      .send({ productId: String(lipstick._id), type: "stock_in", quantity: 4, batchCode: "LOT-01", expiryDate: "2027-01-31" });
     assert.equal(response.status, 500);
     assert.deepEqual(response.body, { error: "Internal server error" });
     assert.equal((await Product.findById(lipstick._id)).quantity, 10);
@@ -314,7 +372,7 @@ describe("stock movement API", { concurrency: 1 }, () => {
 
     const mixed = await Promise.all([
       request(app).post("/api/movements").set("Cookie", cookieFor(admin))
-        .send({ productId: String(lipstick._id), type: "restock", quantity: 5 }),
+        .send({ productId: String(lipstick._id), type: "restock", quantity: 5, batchCode: "LOT-01", expiryDate: "2027-01-31" }),
       request(app).post("/api/movements").set("Cookie", cookieFor(admin))
         .send({ productId: String(lipstick._id), type: "sale", quantity: 2 }),
     ]);
@@ -325,5 +383,48 @@ describe("stock movement API", { concurrency: 1 }, () => {
     assert.equal(stored.quantity, 1 + net);
     assert.ok(stored.quantity >= 0);
     assert.equal(recorded.length, mixed.filter((response) => response.status === 201).length + 1);
+  });
+
+  test("tracks stock by batch and consumes earliest expiry before untracked stock", async () => {
+    const cookie = cookieFor(admin);
+    const productId = String(lipstick._id);
+    const later = await request(app).post("/api/movements").set("Cookie", cookie)
+      .send({ productId, type: "restock", quantity: 3, batchCode: "LATE", expiryDate: "2028-03-01" });
+    const sooner = await request(app).post("/api/movements").set("Cookie", cookie)
+      .send({ productId, type: "restock", quantity: 4, batchCode: "SOON", expiryDate: "2027-03-01" });
+    assert.equal(later.status, 201);
+    assert.equal(sooner.status, 201);
+    const response = await request(app).post("/api/movements").set("Cookie", cookie)
+      .send({ productId, type: "sale", quantity: 9 });
+    assert.equal(response.status, 201);
+    assert.deepEqual(response.body.movement.batchAllocations, [
+      { batchCode: "SOON", expiryDate: "2027-03-01", quantity: 4 },
+      { batchCode: "LATE", expiryDate: "2028-03-01", quantity: 3 },
+      { batchCode: null, expiryDate: null, quantity: 2 },
+    ]);
+
+    const product = await request(app).get(`/api/products/${productId}`).set("Cookie", cookie);
+    assert.equal(product.status, 200);
+    assert.deepEqual(product.body.product.batches, []);
+    assert.equal(product.body.product.quantity, 8);
+  });
+
+  test("combines a matching batch and rejects reusing its code with a different expiry", async () => {
+    const cookie = cookieFor(admin);
+    const productId = String(lipstick._id);
+    const first = await request(app).post("/api/movements").set("Cookie", cookie)
+      .send({ productId, type: "restock", quantity: 2, batchCode: "SAME", expiryDate: "2027-03-01" });
+    const second = await request(app).post("/api/movements").set("Cookie", cookie)
+      .send({ productId, type: "restock", quantity: 3, batchCode: "SAME", expiryDate: "2027-03-01" });
+    const conflict = await request(app).post("/api/movements").set("Cookie", cookie)
+      .send({ productId, type: "restock", quantity: 1, batchCode: "SAME", expiryDate: "2028-03-01" });
+    assert.equal(first.status, 201);
+    assert.equal(second.status, 201);
+    assert.equal(conflict.status, 409);
+    assert.deepEqual(conflict.body, { error: "That batch / lot code already exists with a different expiry date." });
+    const product = await Product.findById(lipstick._id);
+    assert.equal(product.quantity, 15);
+    assert.equal(product.batches.length, 1);
+    assert.equal(product.batches[0].quantity, 5);
   });
 });

@@ -31,7 +31,7 @@ let lipstick;
 let blush;
 
 const PRODUCT_FIELDS = [
-  "brand", "category", "createdAt", "id", "name", "price", "quantity", "shade", "sku", "stockStatus", "updatedAt",
+  "archivedAt", "batches", "brand", "category", "createdAt", "id", "isArchived", "name", "price", "quantity", "reorderPoint", "shade", "sku", "stockStatus", "updatedAt",
 ].sort();
 
 const newProduct = {
@@ -41,6 +41,8 @@ const newProduct = {
   brand: "Ba'Oré",
   shade: "Clear",
   quantity: 12,
+  batchCode: "OPEN-001",
+  expiryDate: "2027-10-31",
   price: 549.5,
 };
 
@@ -116,9 +118,12 @@ describe("product API", { concurrency: 1 }, () => {
       const id = String(lipstick._id);
       const responses = await Promise.all([
         request(app).get("/api/products"),
+        request(app).get("/api/products/summary"),
         request(app).get(`/api/products/${id}`),
         request(app).post("/api/products").send(newProduct),
         request(app).patch(`/api/products/${id}`).send({ name: "Changed" }),
+        request(app).post(`/api/products/${id}/archive`),
+        request(app).post(`/api/products/${id}/restore`),
         request(app).delete(`/api/products/${id}`),
       ]);
       for (const response of responses) {
@@ -135,6 +140,8 @@ describe("product API", { concurrency: 1 }, () => {
         request(app).post("/api/products").set("Cookie", cookie).send(newProduct),
         request(app).patch(`/api/products/${id}`).set("Cookie", cookie).send({ name: "Changed" }),
         request(app).patch(`/api/products/${id}`).set("Cookie", cookie).send({ quantity: 999 }),
+        request(app).post(`/api/products/${id}/archive`).set("Cookie", cookie),
+        request(app).post(`/api/products/${id}/restore`).set("Cookie", cookie),
         request(app).delete(`/api/products/${id}`).set("Cookie", cookie),
       ]);
       for (const response of responses) {
@@ -156,11 +163,21 @@ describe("product API", { concurrency: 1 }, () => {
         assert.equal(response.status, 200);
         assert.equal(response.body.products.length, 2);
         assert.deepEqual(Object.keys(response.body.products[0]).sort(), PRODUCT_FIELDS);
-        assert.deepEqual(response.body.products.map((product) => product.sku), ["LIP-001", "CHK-003"]);
-        assert.deepEqual(response.body.products.map((product) => product.stockStatus), ["in_stock", "low_stock"]);
+        assert.deepEqual(response.body.products.map((product) => product.sku), ["CHK-003", "LIP-001"]);
+        assert.deepEqual(response.body.products.map((product) => product.stockStatus), ["low_stock", "in_stock"]);
+        assert.deepEqual(response.body.products.map((product) => product.reorderPoint), [5, 5]);
         assert.equal(response.body.products[0].brand, "Ba'Oré");
         assertSafe(response);
       }
+    });
+
+    test("derives low-stock status from each SKU's reorder point", async () => {
+      await Product.updateOne({ _id: lipstick._id }, { $set: { reorderPoint: 30 } });
+      await Product.updateOne({ _id: blush._id }, { $set: { reorderPoint: 3 } });
+      const response = await request(app).get("/api/products").set("Cookie", cookieFor(admin));
+      assert.equal(response.status, 200);
+      assert.deepEqual(response.body.products.map((product) => product.reorderPoint), [3, 30]);
+      assert.deepEqual(response.body.products.map((product) => product.stockStatus), ["in_stock", "low_stock"]);
     });
 
     test("filters by search text and category", async () => {
@@ -180,6 +197,100 @@ describe("product API", { concurrency: 1 }, () => {
       const unknownQuery = await request(app).get("/api/products").query({ sort: "price" }).set("Cookie", cookie);
       assert.equal(unknownQuery.status, 400);
       assert.equal(unknownQuery.body.error, "Invalid request.");
+    });
+
+    test("filters shade families by exact product name for paged detail views", async () => {
+      await Product.create([
+        { name: "Velvet Matte Lipstick", category: "Lips", sku: "LIP-002", shade: "Ruby", quantity: 3, price: 399 },
+        { name: "Velvet Matte Lipstick Extra", category: "Lips", sku: "LIP-004", shade: "Rose", quantity: 2, price: 399 },
+      ]);
+      const cookie = cookieFor(employee);
+      const family = await request(app).get("/api/products")
+        .query({ family: "velvet matte lipstick", pageSize: 25 }).set("Cookie", cookie);
+      assert.equal(family.status, 200);
+      assert.deepEqual(family.body.products.map((product) => product.sku), ["LIP-002", "LIP-001"]);
+      assert.equal(family.body.pagination.totalItems, 2);
+      const partialName = await request(app).get("/api/products")
+        .query({ family: "Velvet Matte" }).set("Cookie", cookie);
+      assert.equal(partialName.body.pagination.totalItems, 0);
+    });
+
+    test("paginates products, clamps an out-of-range page, and rejects invalid page parameters", async () => {
+      await Product.insertMany(Array.from({ length: 25 }, (_, index) => ({
+        name: `Lipstick Shade ${index + 2}`,
+        category: "Lips",
+        sku: `LIP-${String(index + 2).padStart(3, "0")}`,
+        shade: `Shade ${index + 2}`,
+        quantity: 1,
+        price: 399,
+      })));
+      const cookie = cookieFor(admin);
+      const first = await request(app).get("/api/products").query({ page: 1, pageSize: 25 }).set("Cookie", cookie);
+      const second = await request(app).get("/api/products").query({ page: 2, pageSize: 25 }).set("Cookie", cookie);
+      assert.equal(first.status, 200);
+      assert.equal(first.body.products.length, 25);
+      assert.deepEqual(first.body.pagination, { page: 1, pageSize: 25, totalItems: 27, totalPages: 2 });
+      assert.equal(second.body.products.length, 2);
+      assert.equal(second.body.pagination.page, 2);
+      assert.equal(new Set([...first.body.products, ...second.body.products].map((product) => product.id)).size, 27);
+
+      const clamped = await request(app).get("/api/products").query({ page: 99, pageSize: 25 }).set("Cookie", cookie);
+      assert.equal(clamped.status, 200);
+      assert.equal(clamped.body.pagination.page, 2);
+      const invalid = await request(app).get("/api/products").query({ page: 0 }).set("Cookie", cookie);
+      assert.equal(invalid.status, 400);
+      const tooLarge = await request(app).get("/api/products").query({ page: 1000001 }).set("Cookie", cookie);
+      assert.equal(tooLarge.status, 400);
+      const invalidPageSize = await request(app).get("/api/products").query({ pageSize: 200 }).set("Cookie", cookie);
+      assert.equal(invalidPageSize.status, 400);
+    });
+
+    test("summarizes the active catalogue and suggests unused SKUs including archived identifiers", async () => {
+      const cookie = cookieFor(admin);
+      await Product.updateOne({ _id: lipstick._id }, { $set: { quantity: 2, reorderPoint: 3 } });
+      await Product.updateOne({ _id: blush._id }, { $set: { archivedAt: new Date() } });
+      const response = await request(app).get("/api/products/summary").set("Cookie", cookie);
+      assert.equal(response.status, 200);
+      assert.equal(response.body.summary.productCount, 1);
+      assert.equal(response.body.summary.totalUnits, 2);
+      assert.equal(response.body.summary.lowStockCount, 1);
+      assert.equal(response.body.summary.restockCount, 1);
+      assert.equal(response.body.summary.nextSkus.Lips, "LIP-002");
+      assert.equal(response.body.summary.nextSkus.Cheeks, "CHK-004");
+      assert.deepEqual(Object.keys(response.body.summary).includes("_id"), false);
+      assertSafe(response);
+    });
+
+    test("archives are hidden from active lists and restricted to admins", async () => {
+    const adminCookie = cookieFor(admin);
+    const employeeCookie = cookieFor(employee);
+    await Product.updateOne(
+      { _id: blush._id },
+      { $set: { batches: [{ batchCode: "LOT-A", expiryDate: new Date("2027-12-31T00:00:00.000Z"), quantity: 2 }] } },
+    );
+    const archived = await request(app).post(`/api/products/${blush._id}/archive`).set("Cookie", adminCookie);
+    assert.equal(archived.status, 200);
+    assert.equal(archived.body.product.isArchived, true);
+    assert.ok(archived.body.product.archivedAt);
+    assert.equal(archived.body.product.quantity, 4);
+    assert.deepEqual(archived.body.product.batches, [{ batchCode: "LOT-A", expiryDate: "2027-12-31", quantity: 2 }]);
+
+    const active = await request(app).get("/api/products").set("Cookie", adminCookie);
+    assert.deepEqual(active.body.products.map((product) => product.sku), ["LIP-001"]);
+    const archives = await request(app).get("/api/products").query({ archived: "true" }).set("Cookie", adminCookie);
+    assert.deepEqual(archives.body.products.map((product) => product.sku), ["CHK-003"]);
+    const denied = await request(app).get("/api/products").query({ archived: "true" }).set("Cookie", employeeCookie);
+    assert.equal(denied.status, 403);
+
+    const cannotEdit = await request(app).patch(`/api/products/${blush._id}`).set("Cookie", adminCookie).send({ price: 99 });
+    assert.equal(cannotEdit.status, 409);
+    const restored = await request(app).post(`/api/products/${blush._id}/restore`).set("Cookie", adminCookie);
+    assert.equal(restored.status, 200);
+    assert.equal(restored.body.product.isArchived, false);
+    assert.equal(restored.body.product.archivedAt, null);
+    assert.equal(restored.body.product.quantity, 4);
+    assert.deepEqual(restored.body.product.batches, [{ batchCode: "LOT-A", expiryDate: "2027-12-31", quantity: 2 }]);
+    assert.equal((await request(app).get("/api/products").set("Cookie", adminCookie)).body.products.length, 2);
     });
 
     test("admins and employees can retrieve one product", async () => {
@@ -215,8 +326,10 @@ describe("product API", { concurrency: 1 }, () => {
       assert.equal(product.sku, "SKN-100");
       assert.equal(product.category, "Skincare");
       assert.equal(product.quantity, 12);
+      assert.equal(product.reorderPoint, 5);
       assert.equal(product.price, 549.5);
       assert.equal(product.stockStatus, "in_stock");
+      assert.deepEqual(product.batches, [{ batchCode: "OPEN-001", expiryDate: "2027-10-31", quantity: 12 }]);
       assertSafe(response);
 
       const movements = await StockMovement.find({ productId: product.id }).lean();
@@ -227,6 +340,11 @@ describe("product API", { concurrency: 1 }, () => {
       assert.equal(movement.quantity, 12);
       assert.equal(movement.quantityBefore, 0);
       assert.equal(movement.quantityAfter, 12);
+      assert.deepEqual(movement.batchAllocations.map((allocation) => ({
+        batchCode: allocation.batchCode,
+        expiryDate: allocation.expiryDate.toISOString().slice(0, 10),
+        quantity: allocation.quantity,
+      })), [{ batchCode: "OPEN-001", expiryDate: "2027-10-31", quantity: 12 }]);
       assert.equal(movement.productName, "Glow Serum");
       assert.equal(movement.sku, "SKN-100");
       assert.equal(String(movement.userId), String(admin._id));
@@ -248,6 +366,19 @@ describe("product API", { concurrency: 1 }, () => {
       assert.equal(omitted.body.product.quantity, 0);
       assert.equal(omitted.body.product.brand, "Ba'Oré");
       assert.equal(await StockMovement.countDocuments(), 0);
+    });
+
+    test("accepts a per-SKU reorder point on create", async () => {
+      const response = await request(app).post("/api/products").set("Cookie", cookieFor(admin))
+        .send({ ...newProduct, sku: "SKN-101", quantity: 12, reorderPoint: 15 });
+      assert.equal(response.status, 201);
+      assert.equal(response.body.product.reorderPoint, 15);
+      assert.equal(response.body.product.stockStatus, "low_stock");
+
+      const noLowStockBand = await request(app).post("/api/products").set("Cookie", cookieFor(admin))
+        .send({ ...newProduct, sku: "SKN-102", quantity: 12, reorderPoint: 0 });
+      assert.equal(noLowStockBand.status, 201);
+      assert.equal(noLowStockBand.body.product.stockStatus, "in_stock");
     });
 
     test("rejects invalid input without writing", async () => {
@@ -275,6 +406,14 @@ describe("product API", { concurrency: 1 }, () => {
         [{ ...newProduct, quantity: "5" }, /Quantity must be a whole number/],
         [{ ...newProduct, quantity: 1e20 }, /Quantity must be a whole number/],
         [{ ...newProduct, quantity: 100_000 }, /Quantity must be a whole number/],
+        [{ ...newProduct, batchCode: undefined }, /Batch \/ lot code is required for opening stock/],
+        [{ ...newProduct, expiryDate: undefined }, /Expiry date is required for opening stock/],
+        [{ ...newProduct, expiryDate: "2051-01-01" }, /from 2025 to 2050/],
+        [{ ...newProduct, expiryDate: "2024-12-31" }, /from 2025 to 2050/],
+        [{ ...newProduct, reorderPoint: -1 }, /Reorder point must be a whole number/],
+        [{ ...newProduct, reorderPoint: 1.5 }, /Reorder point must be a whole number/],
+        [{ ...newProduct, reorderPoint: "5" }, /Reorder point must be a whole number/],
+        [{ ...newProduct, reorderPoint: 100_000 }, /Reorder point must be a whole number/],
         [{ ...newProduct, price: -1 }, /Price must be/],
         [{ ...newProduct, price: 10.999 }, /Price must be/],
         [{ ...newProduct, price: "10" }, /Price must be/],
@@ -289,7 +428,7 @@ describe("product API", { concurrency: 1 }, () => {
         else assert.equal(response.body.error, message);
       }
       const atCeiling = await request(app).post("/api/products").set("Cookie", cookie)
-        .send({ ...newProduct, sku: "SKN-999", price: 10_000, quantity: 0 });
+        .send({ ...newProduct, sku: "SKN-999", price: 10_000, quantity: 0, batchCode: undefined, expiryDate: undefined });
       assert.equal(atCeiling.status, 201);
       assert.equal(atCeiling.body.product.price, 10_000);
       await Product.deleteOne({ sku: "SKN-999" });
@@ -332,7 +471,7 @@ describe("product API", { concurrency: 1 }, () => {
       assert.equal(await StockMovement.countDocuments(), 0);
 
       const zero = await request(app).post("/api/products").set("Cookie", cookie)
-        .send({ ...newProduct, quantity: 0 });
+        .send({ ...newProduct, quantity: 0, batchCode: undefined, expiryDate: undefined });
       assert.equal(zero.status, 201);
       assert.equal(await Product.countDocuments({ sku: "SKN-100" }), 1);
     });
@@ -341,17 +480,20 @@ describe("product API", { concurrency: 1 }, () => {
   describe("editing", () => {
     test("admin edits permitted fields without touching quantity", async () => {
       const response = await request(app).patch(`/api/products/${lipstick._id}`).set("Cookie", cookieFor(admin))
-        .send({ name: " Velvet Lipstick ", category: "Lips", sku: "LIP-010", shade: "Ruby", price: 425.75 });
+        .send({ name: " Velvet Lipstick ", category: "Lips", sku: "LIP-010", shade: "Ruby", price: 425.75, reorderPoint: 30 });
       assert.equal(response.status, 200);
       assert.equal(response.body.product.name, "Velvet Lipstick");
       assert.equal(response.body.product.sku, "LIP-010");
       assert.equal(response.body.product.brand, "Ba'Oré");
       assert.equal(response.body.product.shade, "Ruby");
       assert.equal(response.body.product.price, 425.75);
+      assert.equal(response.body.product.reorderPoint, 30);
       assert.equal(response.body.product.quantity, 28);
+      assert.equal(response.body.product.stockStatus, "low_stock");
       assertSafe(response);
       const stored = await Product.findById(lipstick._id);
       assert.equal(stored.quantity, 28);
+      assert.equal(stored.reorderPoint, 30);
       assert.ok(stored.updatedAt >= lipstick.updatedAt);
       assert.equal(await StockMovement.countDocuments(), 0);
     });
@@ -394,6 +536,9 @@ describe("product API", { concurrency: 1 }, () => {
         [`/api/products/${lipstick._id}`, { price: -5 }, 400, /Price must be/],
         [`/api/products/${lipstick._id}`, { price: 1.234 }, 400, /Price must be/],
         [`/api/products/${lipstick._id}`, { price: 10_000.01 }, 400, /Price must be/],
+        [`/api/products/${lipstick._id}`, { reorderPoint: -1 }, 400, /Reorder point must be/],
+        [`/api/products/${lipstick._id}`, { reorderPoint: 1.5 }, 400, /Reorder point must be/],
+        [`/api/products/${lipstick._id}`, { reorderPoint: 100_000 }, 400, /Reorder point must be/],
         [`/api/products/${lipstick._id}`, { stockStatus: "out_of_stock" }, 400, "Invalid request."],
       ];
       for (const [path, body, status, message] of checks) {
@@ -408,18 +553,19 @@ describe("product API", { concurrency: 1 }, () => {
     });
   });
 
-  describe("deletion", () => {
-    test("admin deletes a product and later lookups return 404", async () => {
+  describe("archive and restore", () => {
+    test("delete endpoint archives instead of permanently removing a product", async () => {
       const cookie = cookieFor(admin);
       const deleted = await request(app).delete(`/api/products/${blush._id}`).set("Cookie", cookie);
       assert.equal(deleted.status, 200);
-      assert.deepEqual(deleted.body, { message: "Product deleted." });
-      assert.equal(await Product.exists({ _id: blush._id }), null);
+      assert.equal(deleted.body.product.isArchived, true);
+      assert.notEqual(await Product.exists({ _id: blush._id }), null);
 
       const lookup = await request(app).get(`/api/products/${blush._id}`).set("Cookie", cookie);
-      assert.equal(lookup.status, 404);
+      assert.equal(lookup.status, 200);
+      assert.equal(lookup.body.product.isArchived, true);
       const again = await request(app).delete(`/api/products/${blush._id}`).set("Cookie", cookie);
-      assert.equal(again.status, 404);
+      assert.equal(again.status, 200);
       const invalid = await request(app).delete("/api/products/not-an-id").set("Cookie", cookie);
       assert.equal(invalid.status, 400);
     });
@@ -433,7 +579,8 @@ describe("product API", { concurrency: 1 }, () => {
 
       const deleted = await request(app).delete(`/api/products/${id}`).set("Cookie", cookie);
       assert.equal(deleted.status, 200);
-      assert.equal(await Product.exists({ _id: id }), null);
+      assert.notEqual(await Product.exists({ _id: id }), null);
+      assert.equal(deleted.body.product.isArchived, true);
 
       const movements = await StockMovement.find({ productId: id }).lean();
       assert.equal(movements.length, 1);

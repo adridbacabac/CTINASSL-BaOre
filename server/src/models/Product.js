@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import {
   CATEGORIES,
-  LOW_STOCK_THRESHOLD,
+  DEFAULT_REORDER_POINT,
   MAX_PRODUCT_PRICE,
   MAX_PRODUCT_QUANTITY,
   PRODUCT_BRAND,
@@ -12,9 +12,27 @@ import {
 import { hasAtMostTwoDecimalPlaces, isNonnegativeInteger } from "./validators.js";
 import { hasMinLetters, isLockedBrand, skuMatchesCategory } from "../validation/fieldRules.js";
 
-export function deriveStockStatus(quantity) {
+const batchSchema = new mongoose.Schema(
+  {
+    batchCode: { type: String, required: true, trim: true, maxlength: 80 },
+    expiryDate: { type: Date, required: true },
+    quantity: {
+      type: Number,
+      required: true,
+      min: 1,
+      max: MAX_PRODUCT_QUANTITY,
+      validate: {
+        validator: (value) => isNonnegativeInteger(value) && value > 0 && value <= MAX_PRODUCT_QUANTITY,
+        message: `Batch quantity must be a whole number from 1 to ${MAX_PRODUCT_QUANTITY}.`,
+      },
+    },
+  },
+  { _id: false },
+);
+
+export function deriveStockStatus(quantity, reorderPoint = DEFAULT_REORDER_POINT) {
   if (quantity <= 0) return "out_of_stock";
-  if (quantity <= LOW_STOCK_THRESHOLD) return "low_stock";
+  if (quantity <= reorderPoint) return "low_stock";
   return "in_stock";
 }
 
@@ -73,6 +91,18 @@ const productSchema = new mongoose.Schema(
         message: `Quantity must be a whole number from 0 to ${MAX_PRODUCT_QUANTITY}.`,
       },
     },
+    reorderPoint: {
+      type: Number,
+      default: DEFAULT_REORDER_POINT,
+      min: 0,
+      max: MAX_PRODUCT_QUANTITY,
+      validate: {
+        validator: (value) => isNonnegativeInteger(value) && value <= MAX_PRODUCT_QUANTITY,
+        message: `Reorder point must be a whole number from 0 to ${MAX_PRODUCT_QUANTITY}.`,
+      },
+    },
+    batches: { type: [batchSchema], default: [] },
+    archivedAt: { type: Date, default: null },
     price: {
       type: Number,
       required: true,
@@ -102,7 +132,8 @@ productSchema.pre("validate", function matchSkuToCategory(next) {
 });
 
 productSchema.virtual("stockStatus").get(function stockStatus() {
-  return deriveStockStatus(this.quantity);
+  const reorderPoint = Number.isInteger(this.reorderPoint) ? this.reorderPoint : DEFAULT_REORDER_POINT;
+  return deriveStockStatus(this.quantity, reorderPoint);
 });
 
 productSchema.index({ sku: 1 }, { unique: true });

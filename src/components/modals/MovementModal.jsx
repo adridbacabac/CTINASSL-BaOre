@@ -1,6 +1,11 @@
 import React from "react";
 import { ClipboardList, Sparkles, X } from "lucide-react";
-import { MAX_MOVEMENT_NOTE, MAX_MOVEMENT_QUANTITY } from "../../lib/constants";
+import {
+  MAX_EXPIRY_DATE,
+  MAX_MOVEMENT_NOTE,
+  MAX_MOVEMENT_QUANTITY,
+  MIN_EXPIRY_DATE,
+} from "../../lib/constants";
 
 function FieldError({ message }) {
   return message ? <span className="field-error">{message}</span> : null;
@@ -26,6 +31,8 @@ export function MovementModal({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [movementModal, movementPending, setMovementModal]);
+
+  const tracksBatch = ["restock", "stock_in", "return"].includes(movementForm.type);
 
   return movementModal && (
         <div className="modal-shade" onMouseDown={(e) => {
@@ -65,6 +72,36 @@ export function MovementModal({
                   </select>
                   <FieldError message={fieldErrors.direction} />
                 </label>
+              )}
+              {tracksBatch && (
+                <div className="form-grid">
+                  <label>
+                    Batch / lot code
+                    <input
+                      value={movementForm.batchCode}
+                      maxLength={80}
+                      required
+                      aria-invalid={Boolean(fieldErrors.batchCode)}
+                      onChange={(e) => setMovementForm({ ...movementForm, batchCode: e.target.value })}
+                      placeholder="e.g. LOT-2026-04"
+                    />
+                    <FieldError message={fieldErrors.batchCode} />
+                  </label>
+                  <label>
+                    Expiry date
+                    <input
+                      type="date"
+                      value={movementForm.expiryDate}
+                      min={MIN_EXPIRY_DATE}
+                      max={MAX_EXPIRY_DATE}
+                      required
+                      aria-invalid={Boolean(fieldErrors.expiryDate)}
+                      onChange={(e) => setMovementForm({ ...movementForm, expiryDate: e.target.value })}
+                    />
+                    <FieldError message={fieldErrors.expiryDate} />
+                  </label>
+                  <span className="field-hint form-grid-hint">Stock from the same batch and expiry is combined. Expiry years must be from 2025 to 2050.</span>
+                </div>
               )}
               <label>
                 Units

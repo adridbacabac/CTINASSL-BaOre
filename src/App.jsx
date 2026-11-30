@@ -87,6 +87,10 @@ function AppShell() {
   const {
     currentUser,
     isAdmin,
+    archivedItems,
+    archiveView,
+    archiveProduct,
+    restoreProduct,
     mobileOpen,
     setMobileOpen,
     goTo,
@@ -177,8 +181,8 @@ function AppShell() {
       />
       <ProductDetailModal
         product={detailModal}
-        items={items}
         isAdmin={isAdmin}
+        productPending={productPending}
         money={money}
         stockStatus={stockStatus}
         onStock={(shade) => {
@@ -186,6 +190,8 @@ function AppShell() {
           openMovement(shade);
         }}
         onAddShade={openAddShade}
+        onArchive={archiveProduct}
+        onRestore={restoreProduct}
         onClose={() => setDetailModal(null)}
       />
       <MovementModal
@@ -226,18 +232,13 @@ function ProtectedLayout() {
 function DashboardRoute() {
   const {
     isAdmin,
-    items,
-    productsStatus,
-    productsError,
+    productSummary,
+    summaryStatus,
+    summaryError,
     movementsStatus,
     movementsError,
-    loadProducts,
+    loadProductSummary,
     loadMovements,
-    totalUnits,
-    lowStockItems,
-    restockItems,
-    outOfStockCount,
-    inventoryValue,
     goTo,
     myMovements,
   } = useAppState();
@@ -245,18 +246,13 @@ function DashboardRoute() {
   return (
     <DashboardPage
       isAdmin={isAdmin}
-      items={items}
-      productsStatus={productsStatus}
-      productsError={productsError}
+      productSummary={productSummary}
+      summaryStatus={summaryStatus}
+      summaryError={summaryError}
       movementsStatus={movementsStatus}
       movementsError={movementsError}
-      loadProducts={loadProducts}
+      loadProductSummary={loadProductSummary}
       loadMovements={loadMovements}
-      totalUnits={totalUnits}
-      lowStockItems={lowStockItems}
-      restockItems={restockItems}
-      outOfStockCount={outOfStockCount}
-      inventoryValue={inventoryValue}
       money={money}
       stockStatus={stockStatus}
       goTo={goTo}
@@ -273,19 +269,27 @@ function InventoryRoute() {
     openAddProduct,
     openProductDetail,
     items,
-    filteredItems,
+    archivedItems,
+    productPagination,
     search,
     setSearch,
     filter,
     setFilter,
     openMovement,
     openEditProduct,
-    deleteProduct,
     productsStatus,
     productsError,
     productPending,
     movementPending,
     loadProducts,
+    archivedProductsStatus,
+    archivedProductsError,
+    archivedPagination,
+    loadArchivedProducts,
+    archiveView,
+    setArchiveView,
+    archiveProduct,
+    restoreProduct,
   } = useAppState();
 
   return (
@@ -294,8 +298,10 @@ function InventoryRoute() {
       openAddProduct={openAddProduct}
       openProductDetail={openProductDetail}
       items={items}
+      archivedItems={archivedItems}
+      productPagination={productPagination}
+      archivedPagination={archivedPagination}
       money={money}
-      filteredItems={filteredItems}
       search={search}
       setSearch={setSearch}
       filter={filter}
@@ -304,24 +310,31 @@ function InventoryRoute() {
       stockStatus={stockStatus}
       openMovement={openMovement}
       openEditProduct={openEditProduct}
-      deleteProduct={deleteProduct}
+      archiveProduct={archiveProduct}
       productsStatus={productsStatus}
       productsError={productsError}
       productPending={productPending}
       movementPending={movementPending}
       loadProducts={loadProducts}
+      archivedProductsStatus={archivedProductsStatus}
+      archivedProductsError={archivedProductsError}
+      loadArchivedProducts={loadArchivedProducts}
+      archiveView={archiveView}
+      setArchiveView={setArchiveView}
+      restoreProduct={restoreProduct}
     />
   );
 }
 
 function ActivityRoute() {
-  const { movements, movementsStatus, movementsError, loadMovements, accounts, currentUser } = useAppState();
+  const { movements, movementsStatus, movementsError, movementsPagination, loadMovements, accounts, currentUser } = useAppState();
 
   return (
     <ActivityPage
       movements={movements}
       movementsStatus={movementsStatus}
       movementsError={movementsError}
+      movementsPagination={movementsPagination}
       loadMovements={loadMovements}
       accounts={accounts}
       currentUser={currentUser}

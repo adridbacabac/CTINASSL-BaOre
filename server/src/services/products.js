@@ -1,19 +1,35 @@
 import { HttpError } from "../http/errors.js";
-import { MAX_PRODUCT_PRICE, MAX_PRODUCT_QUANTITY, OPENING_STOCK_NOTE, PRODUCT_BRAND } from "../models/constants.js";
+import {
+  CATEGORIES,
+  DEFAULT_REORDER_POINT,
+  MAX_PRODUCT_PRICE,
+  MAX_PRODUCT_QUANTITY,
+  OPENING_STOCK_NOTE,
+  PRODUCT_BRAND,
+  SKU_PREFIX_BY_CATEGORY,
+} from "../models/constants.js";
 import { Product, deriveStockStatus } from "../models/Product.js";
 import { StockMovement } from "../models/StockMovement.js";
 import { BRAND_MESSAGE, SKU_CATEGORY_MESSAGE, skuMatchesCategory } from "../validation/fieldRules.js";
+import { paginationFor } from "../http/pagination.js";
 import { runTransaction } from "./transaction.js";
 
 const NOT_FOUND = "Product not found.";
 const DUPLICATE_SKU = "That SKU is already in use.";
 const QUANTITY_EDIT_MESSAGE = "Quantity cannot be edited here. Record a stock movement to change it.";
+const ARCHIVED_PRODUCT = "Archived products must be restored before they can be edited or have stock changed.";
 
 function isoDate(value) {
   return value instanceof Date ? value.toISOString() : null;
 }
 
 export function productProfile(product) {
+  const reorderPoint = Number.isInteger(product.reorderPoint) ? product.reorderPoint : DEFAULT_REORDER_POINT;
+  const batches = (product.batches ?? []).filter((batch) => batch.quantity > 0).map((batch) => ({
+    batchCode: batch.batchCode,
+    expiryDate: isoDate(batch.expiryDate)?.slice(0, 10) ?? null,
+    quantity: batch.quantity,
+  }));
   return {
     id: String(product._id),
     name: product.name,
@@ -22,8 +38,12 @@ export function productProfile(product) {
     brand: product.brand,
     shade: product.shade,
     quantity: product.quantity,
+    reorderPoint,
+    batches,
+    isArchived: Boolean(product.archivedAt),
+    archivedAt: isoDate(product.archivedAt),
     price: product.price,
-    stockStatus: deriveStockStatus(product.quantity),
+    stockStatus: deriveStockStatus(product.quantity, reorderPoint),
     createdAt: isoDate(product.createdAt),
     updatedAt: isoDate(product.updatedAt),
   };
@@ -49,15 +69,103 @@ async function assertSkuAvailable(sku, exceptId, session) {
   if (await query) throw new HttpError(409, DUPLICATE_SKU);
 }
 
-export async function listProducts({ search, category } = {}) {
-  const filter = {};
+export async function listProducts({ search, family, category, stockStatus, archived = "false", page = 1, pageSize = 25 } = {}) {
+  const filter = { archivedAt: archived === "true" ? { $ne: null } : null };
   if (category) filter.category = category;
+  if (family) filter.name = new RegExp(`^${escapeRegex(family)}$`, "i");
   if (search) {
     const pattern = new RegExp(escapeRegex(search), "i");
     filter.$or = [{ name: pattern }, { sku: pattern }, { category: pattern }, { shade: pattern }];
   }
-  const products = await Product.find(filter).sort({ createdAt: 1, _id: 1 });
-  return products.map(productProfile);
+  if (stockStatus) {
+    const reorderPoint = { $ifNull: ["$reorderPoint", DEFAULT_REORDER_POINT] };
+    const statusExpressions = {
+      out_of_stock: { $lte: ["$quantity", 0] },
+      low_stock: { $and: [{ $gt: ["$quantity", 0] }, { $lte: ["$quantity", reorderPoint] }] },
+      in_stock: { $gt: ["$quantity", reorderPoint] },
+    };
+    filter.$expr = statusExpressions[stockStatus];
+  }
+  const totalItems = await Product.countDocuments(filter);
+  const pagination = paginationFor(page, pageSize, totalItems);
+  const sort = family ? { quantity: 1, createdAt: -1, _id: -1 } : { createdAt: -1, _id: -1 };
+  const products = await Product.find(filter)
+    .sort(sort)
+    .skip((pagination.page - 1) * pageSize)
+    .limit(pageSize);
+  return { products: products.map(productProfile), pagination };
+}
+
+export async function getProductSummary() {
+  const activeFilter = { archivedAt: null };
+  const [totals] = await Product.aggregate([
+    { $match: activeFilter },
+    {
+      $group: {
+        _id: null,
+        productCount: { $sum: 1 },
+        totalUnits: { $sum: "$quantity" },
+        inventoryValue: { $sum: { $multiply: ["$quantity", "$price"] } },
+        lowStockCount: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $gt: ["$quantity", 0] },
+                  { $lte: ["$quantity", { $ifNull: ["$reorderPoint", DEFAULT_REORDER_POINT] }] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        outOfStockCount: { $sum: { $cond: [{ $lte: ["$quantity", 0] }, 1, 0] } },
+      },
+    },
+  ]);
+  const [restockProducts, recentProducts, skuGroups] = await Promise.all([
+    Product.find({
+      ...activeFilter,
+      $expr: { $lte: ["$quantity", { $ifNull: ["$reorderPoint", DEFAULT_REORDER_POINT] }] },
+    }).sort({ quantity: 1, name: 1, _id: 1 }).limit(4),
+    Product.find(activeFilter).sort({ createdAt: -1, _id: -1 }).limit(5),
+    Product.aggregate([
+      {
+        $group: {
+          _id: "$category",
+          highestSkuNumber: {
+            $max: { $toInt: { $substrBytes: ["$sku", 4, 3] } },
+          },
+        },
+      },
+    ]),
+  ]);
+  const summary = totals ? {
+    productCount: totals.productCount,
+    totalUnits: totals.totalUnits,
+    inventoryValue: totals.inventoryValue,
+    lowStockCount: totals.lowStockCount,
+    outOfStockCount: totals.outOfStockCount,
+  } : {
+    productCount: 0,
+    totalUnits: 0,
+    inventoryValue: 0,
+    lowStockCount: 0,
+    outOfStockCount: 0,
+  };
+  const highestByCategory = new Map(skuGroups.map((group) => [group._id, group.highestSkuNumber]));
+  const nextSkus = Object.fromEntries(CATEGORIES.map((category) => {
+    const next = (highestByCategory.get(category) ?? 0) + 1;
+    return [category, next <= 999 ? `${SKU_PREFIX_BY_CATEGORY[category]}-${String(next).padStart(3, "0")}` : ""];
+  }));
+  return {
+    ...summary,
+    restockCount: summary.lowStockCount + summary.outOfStockCount,
+    nextSkus,
+    restockProducts: restockProducts.map(productProfile),
+    recentProducts: recentProducts.map(productProfile),
+  };
 }
 
 export async function getProduct(id) {
@@ -79,7 +187,15 @@ export async function createProduct(input, { actorId }) {
   if (!skuMatchesCategory(input.sku, input.category)) {
     throw new HttpError(400, SKU_CATEGORY_MESSAGE);
   }
-  const record = { ...input, brand: PRODUCT_BRAND };
+  const { batchCode, expiryDate, ...productInput } = input;
+  const openingBatch = input.quantity > 0
+    ? { batchCode, expiryDate: new Date(`${expiryDate}T00:00:00.000Z`), quantity: input.quantity }
+    : null;
+  const record = {
+    ...productInput,
+    brand: PRODUCT_BRAND,
+    ...(openingBatch ? { batches: [openingBatch] } : {}),
+  };
   return rethrowDuplicate(() => runTransaction(async (session) => {
     await assertSkuAvailable(record.sku, null, session);
     const [product] = await Product.create([record], { session, ordered: true });
@@ -94,6 +210,9 @@ export async function createProduct(input, { actorId }) {
         quantityAfter: product.quantity,
         productName: product.name,
         sku: product.sku,
+        batchAllocations: openingBatch
+          ? [{ batchCode: openingBatch.batchCode, expiryDate: openingBatch.expiryDate, quantity: openingBatch.quantity }]
+          : [],
       }], { session, ordered: true });
     }
     return productProfile(product);
@@ -113,6 +232,7 @@ export async function updateProduct(id, changes) {
   return rethrowDuplicate(async () => {
     const existing = await Product.findById(id);
     if (!existing) throw new HttpError(404, NOT_FOUND);
+    if (existing.archivedAt) throw new HttpError(409, ARCHIVED_PRODUCT);
 
     const nextSku = changes.sku !== undefined ? changes.sku : existing.sku;
     const nextCategory = changes.category !== undefined ? changes.category : existing.category;
@@ -125,16 +245,41 @@ export async function updateProduct(id, changes) {
     if (Object.hasOwn($set, "brand")) $set.brand = PRODUCT_BRAND;
 
     const product = await Product.findOneAndUpdate(
-      { _id: id },
+      { _id: id, archivedAt: null },
       { $set },
       { new: true, runValidators: true },
     );
-    if (!product) throw new HttpError(404, NOT_FOUND);
+    if (!product) {
+      const latest = await Product.findById(id);
+      if (!latest) throw new HttpError(404, NOT_FOUND);
+      if (latest.archivedAt) throw new HttpError(409, ARCHIVED_PRODUCT);
+      throw new HttpError(404, NOT_FOUND);
+    }
     return productProfile(product);
   });
 }
 
-export async function deleteProduct(id) {
-  const result = await Product.deleteOne({ _id: id });
-  if (result.deletedCount !== 1) throw new HttpError(404, NOT_FOUND);
+async function setArchivedState(id, archived) {
+  const current = await Product.findById(id);
+  if (!current) throw new HttpError(404, NOT_FOUND);
+  if (Boolean(current.archivedAt) === archived) return productProfile(current);
+  const product = await Product.findOneAndUpdate(
+    { _id: id, archivedAt: archived ? null : { $ne: null } },
+    { $set: { archivedAt: archived ? new Date() : null } },
+    { new: true, runValidators: true },
+  );
+  if (product) return productProfile(product);
+
+  const latest = await Product.findById(id);
+  if (!latest) throw new HttpError(404, NOT_FOUND);
+  if (Boolean(latest.archivedAt) === archived) return productProfile(latest);
+  throw new HttpError(409, archived ? "Product could not be archived." : "Product is not archived.");
+}
+
+export function archiveProduct(id) {
+  return setArchivedState(id, true);
+}
+
+export function restoreProduct(id) {
+  return setArchivedState(id, false);
 }

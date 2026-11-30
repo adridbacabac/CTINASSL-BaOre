@@ -6,7 +6,10 @@ export const ADJUSTMENT_DIRECTIONS = ["in", "out"];
 
 export const ROLES = ["admin", "user"];
 
-export const LOW_STOCK_THRESHOLD = 5;
+export const DEFAULT_REORDER_POINT = 5;
+export const MIN_EXPIRY_YEAR = 2025;
+export const MAX_EXPIRY_YEAR = 2050;
+export const MAX_BATCH_CODE_LENGTH = 80;
 
 export const ADMIN_GUARD_ID = "admin-membership";
 

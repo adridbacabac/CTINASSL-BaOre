@@ -2,6 +2,7 @@ import { HttpError } from "../http/errors.js";
 import { MAX_MOVEMENT_NOTE, MAX_MOVEMENT_QUANTITY, MAX_PRODUCT_QUANTITY } from "../models/constants.js";
 import { Product } from "../models/Product.js";
 import { StockMovement } from "../models/StockMovement.js";
+import { paginationFor } from "../http/pagination.js";
 import { runTransaction } from "./transaction.js";
 
 const NOT_FOUND = "Product not found.";
@@ -10,9 +11,11 @@ const INSUFFICIENT = "There is not enough stock for that movement.";
 const QUANTITY_TOO_LARGE = `Quantity must be at most ${MAX_MOVEMENT_QUANTITY.toLocaleString("en-US")}.`;
 const STOCK_CEILING = `That movement would push stock above ${MAX_PRODUCT_QUANTITY.toLocaleString("en-US")}.`;
 const NOTE_TOO_LONG = `Note must be ${MAX_MOVEMENT_NOTE} characters or fewer.`;
+const BATCH_CODE_CONFLICT = "That batch / lot code already exists with a different expiry date.";
 
 const ADMIN_MOVEMENT_TYPES = ["restock", "sale", "adjustment", "return"];
 const USER_MOVEMENT_TYPES = ["stock_in", "stock_out"];
+const BATCHED_IN_TYPES = ["restock", "stock_in", "return"];
 
 function isoDate(value) {
   return value instanceof Date ? value.toISOString() : null;
@@ -37,16 +40,41 @@ export function movementProfile(movement) {
     quantityBefore: movement.quantityBefore,
     quantityAfter: movement.quantityAfter,
     createdAt: isoDate(movement.createdAt),
+    batchAllocations: (movement.batchAllocations ?? []).map((allocation) => ({
+      batchCode: allocation.batchCode ?? null,
+      expiryDate: isoDate(allocation.expiryDate)?.slice(0, 10) ?? null,
+      quantity: allocation.quantity,
+    })),
   };
   if (movement.direction) profile.direction = movement.direction;
   if (movement.note) profile.note = movement.note;
   return profile;
 }
 
-export async function listMovements({ userId } = {}) {
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export async function listMovements({ userId, search, page = 1, pageSize = 25 } = {}) {
   const filter = userId ? { userId } : {};
-  const movements = await StockMovement.find(filter).sort({ createdAt: -1, _id: -1 });
-  return movements.map(movementProfile);
+  if (search) {
+    const pattern = new RegExp(escapeRegex(search), "i");
+    const typePattern = new RegExp(escapeRegex(search.replace(/\s+/g, "_")), "i");
+    filter.$or = [
+      { productName: pattern },
+      { sku: pattern },
+      { note: pattern },
+      { type: pattern },
+      { type: typePattern },
+    ];
+  }
+  const totalItems = await StockMovement.countDocuments(filter);
+  const pagination = paginationFor(page, pageSize, totalItems);
+  const movements = await StockMovement.find(filter)
+    .sort({ createdAt: -1, _id: -1 })
+    .skip((pagination.page - 1) * pageSize)
+    .limit(pageSize);
+  return { movements: movements.map(movementProfile), pagination };
 }
 
 export async function recordMovement(input, { actorId, actorRole }) {
@@ -62,20 +90,64 @@ export async function recordMovement(input, { actorId, actorRole }) {
 
     const allowed = actorRole === "admin" ? ADMIN_MOVEMENT_TYPES : USER_MOVEMENT_TYPES;
     if (!allowed.includes(input.type)) throw new HttpError(403, FORBIDDEN);
+    if (product.archivedAt) {
+      throw new HttpError(409, "Archived products must be restored before stock can be changed.");
+    }
 
     const delta = movementDelta(input);
     const projected = product.quantity + delta;
     if (projected > MAX_PRODUCT_QUANTITY) throw new HttpError(400, STOCK_CEILING);
 
+    const batches = (product.batches ?? []).map((batch) => ({
+      batchCode: batch.batchCode,
+      expiryDate: batch.expiryDate,
+      quantity: batch.quantity,
+    }));
+    const batchAllocations = [];
+    if (BATCHED_IN_TYPES.includes(input.type)) {
+      const expiryDate = new Date(`${input.expiryDate}T00:00:00.000Z`);
+      const existing = batches.find((batch) => batch.batchCode === input.batchCode);
+      if (existing && existing.expiryDate.toISOString().slice(0, 10) !== input.expiryDate) {
+        throw new HttpError(409, BATCH_CODE_CONFLICT);
+      }
+      if (existing) existing.quantity += input.quantity;
+      else batches.push({ batchCode: input.batchCode, expiryDate, quantity: input.quantity });
+      batchAllocations.push({ batchCode: input.batchCode, expiryDate, quantity: input.quantity });
+    } else if (delta < 0) {
+      let remaining = input.quantity;
+      const orderedBatches = batches
+        .filter((batch) => batch.quantity > 0)
+        .sort((left, right) => left.expiryDate - right.expiryDate || left.batchCode.localeCompare(right.batchCode));
+      for (const batch of orderedBatches) {
+        if (remaining === 0) break;
+        const quantity = Math.min(batch.quantity, remaining);
+        batch.quantity -= quantity;
+        remaining -= quantity;
+        batchAllocations.push({ batchCode: batch.batchCode, expiryDate: batch.expiryDate, quantity });
+      }
+      const untrackedQuantity = product.quantity - batches.reduce((sum, batch) => sum + batch.quantity, 0)
+        - batchAllocations.reduce((sum, allocation) => sum + allocation.quantity, 0);
+      if (remaining > 0 && untrackedQuantity >= remaining) {
+        batchAllocations.push({ batchCode: null, expiryDate: null, quantity: remaining });
+        remaining = 0;
+      }
+      if (remaining > 0) throw new HttpError(409, INSUFFICIENT);
+    }
+
     const filter = delta < 0
-      ? { _id: product._id, quantity: { $gte: input.quantity } }
-      : { _id: product._id };
+      ? { _id: product._id, archivedAt: null, quantity: { $gte: input.quantity } }
+      : { _id: product._id, archivedAt: null };
+    const update = { $inc: { quantity: delta }, $set: { batches: batches.filter((batch) => batch.quantity > 0) } };
     const before = await Product.findOneAndUpdate(
       filter,
-      { $inc: { quantity: delta } },
-      { session, returnDocument: "before", timestamps: true },
+      update,
+      { session, returnDocument: "before", timestamps: true, runValidators: true },
     );
-    if (!before) throw new HttpError(delta < 0 ? 409 : 404, delta < 0 ? INSUFFICIENT : NOT_FOUND);
+    if (!before) {
+      const latest = await Product.findById(product._id);
+      if (latest?.archivedAt) throw new HttpError(409, "Archived products must be restored before stock can be changed.");
+      throw new HttpError(delta < 0 ? 409 : 404, delta < 0 ? INSUFFICIENT : NOT_FOUND);
+    }
 
     const [movement] = await StockMovement.create([{
       productId: before._id,
@@ -88,6 +160,7 @@ export async function recordMovement(input, { actorId, actorRole }) {
       quantityAfter: before.quantity + delta,
       productName: before.name,
       sku: before.sku,
+      batchAllocations,
     }], { session, ordered: true });
     return movementProfile(movement);
   });

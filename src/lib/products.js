@@ -4,6 +4,9 @@ import {
   MAX_MOVEMENT_QUANTITY,
   MAX_PRODUCT_PRICE,
   MAX_PRODUCT_QUANTITY,
+  MAX_EXPIRY_YEAR,
+  MIN_EXPIRY_YEAR,
+  DEFAULT_REORDER_POINT,
   PRODUCT_BRAND,
   PRODUCT_NAME_MAX,
   SHADE_MAX,
@@ -19,9 +22,22 @@ import {
   skuMatchesCategory,
   skuPrefixForCategory,
 } from "./validation.js";
-import { movementLabel, stockStatus } from "./stock.js";
+import { movementDelta, movementLabel, stockStatus } from "./stock.js";
 
 const MOVEMENT_TYPES = ["restock", "sale", "adjustment", "return", "stock_in", "stock_out"];
+const BATCHED_IN_TYPES = ["restock", "stock_in", "return"];
+
+function isDateOnly(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function isSupportedExpiryDate(value) {
+  if (!isDateOnly(value)) return false;
+  const year = Number(value.slice(0, 4));
+  return year >= MIN_EXPIRY_YEAR && year <= MAX_EXPIRY_YEAR;
+}
 
 function hasAtMostTwoDecimalPlaces(value) {
   if (!Number.isFinite(value) || value < 0) return false;
@@ -34,7 +50,15 @@ export function normalizeProduct(product) {
   if (!categories.includes(product.category)) return null;
   if (typeof product.name !== "string" || typeof product.sku !== "string") return null;
   if (!Number.isInteger(product.quantity) || product.quantity < 0 || product.quantity > MAX_PRODUCT_QUANTITY) return null;
+  const reorderPoint = product.reorderPoint === undefined ? DEFAULT_REORDER_POINT : product.reorderPoint;
+  if (!Number.isInteger(reorderPoint) || reorderPoint < 0 || reorderPoint > MAX_PRODUCT_QUANTITY) return null;
   if (typeof product.price !== "number" || !hasAtMostTwoDecimalPlaces(product.price) || product.price > MAX_PRODUCT_PRICE) return null;
+  const batches = product.batches === undefined ? [] : product.batches;
+  if (!Array.isArray(batches) || batches.some((batch) => (
+    !batch || typeof batch.batchCode !== "string" || !batch.batchCode.trim()
+    || !isDateOnly(batch.expiryDate) || !Number.isInteger(batch.quantity) || batch.quantity <= 0
+  ))) return null;
+  if (batches.reduce((total, batch) => total + batch.quantity, 0) > product.quantity) return null;
   return {
     id: product.id,
     name: product.name,
@@ -43,6 +67,14 @@ export function normalizeProduct(product) {
     brand: typeof product.brand === "string" ? product.brand : "",
     shade: typeof product.shade === "string" ? product.shade : "",
     quantity: product.quantity,
+    reorderPoint,
+    batches: batches.map((batch) => ({
+      batchCode: batch.batchCode,
+      expiryDate: batch.expiryDate,
+      quantity: batch.quantity,
+    })),
+    isArchived: product.isArchived === true,
+    archivedAt: typeof product.archivedAt === "string" ? product.archivedAt : null,
     price: product.price,
     stockStatus: typeof product.stockStatus === "string" ? product.stockStatus : null,
     createdAt: typeof product.createdAt === "string" ? product.createdAt : null,
@@ -57,6 +89,12 @@ export function normalizeMovement(movement) {
   if (!Number.isInteger(movement.quantity) || movement.quantity <= 0) return null;
   if (!Number.isInteger(movement.quantityBefore) || movement.quantityBefore < 0) return null;
   if (!Number.isInteger(movement.quantityAfter) || movement.quantityAfter < 0) return null;
+  const batchAllocations = movement.batchAllocations === undefined ? [] : movement.batchAllocations;
+  if (!Array.isArray(batchAllocations) || batchAllocations.some((allocation) => (
+    !allocation || !(allocation.batchCode === null || (typeof allocation.batchCode === "string" && allocation.batchCode.trim()))
+    || !(allocation.expiryDate === null || isDateOnly(allocation.expiryDate))
+    || !Number.isInteger(allocation.quantity) || allocation.quantity <= 0
+  ))) return null;
   const profile = {
     id: movement.id,
     productId: movement.productId,
@@ -68,6 +106,11 @@ export function normalizeMovement(movement) {
     quantityBefore: movement.quantityBefore,
     quantityAfter: movement.quantityAfter,
     createdAt: typeof movement.createdAt === "string" ? movement.createdAt : null,
+    batchAllocations: batchAllocations.map((allocation) => ({
+      batchCode: allocation.batchCode,
+      expiryDate: allocation.expiryDate,
+      quantity: allocation.quantity,
+    })),
   };
   if (movement.direction === "in" || movement.direction === "out") profile.direction = movement.direction;
   if (typeof movement.note === "string" && movement.note) profile.note = movement.note;
@@ -78,79 +121,22 @@ export function sortProducts(products) {
   return [...products].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
 }
 
-export const inventorySortOptions = [
-  { id: "newest", label: "Newest first" },
-  { id: "name", label: "Name A–Z" },
-  { id: "stock_low", label: "Stock: low to high" },
-  { id: "stock_high", label: "Stock: high to low" },
-  { id: "price_low", label: "Price: low to high" },
-  { id: "price_high", label: "Price: high to low" },
-];
-
-function compareProductNames(a, b) {
-  return String(a.name ?? "").localeCompare(String(b.name ?? "")) || String(a.id).localeCompare(String(b.id));
-}
-
-/**
- * Orders the currently filtered shelf. Out-of-stock products still sit below the
- * available grid because the page partitions them after this sort.
- */
-export function sortInventory(products, sortId = "newest") {
-  const sorted = [...products];
-  switch (sortId) {
-    case "name":
-      return sorted.sort(compareProductNames);
-    case "stock_low":
-      return sorted.sort((a, b) => Number(a.quantity) - Number(b.quantity) || compareProductNames(a, b));
-    case "stock_high":
-      return sorted.sort((a, b) => Number(b.quantity) - Number(a.quantity) || compareProductNames(a, b));
-    case "price_low":
-      return sorted.sort((a, b) => Number(a.price) - Number(b.price) || compareProductNames(a, b));
-    case "price_high":
-      return sorted.sort((a, b) => Number(b.price) - Number(a.price) || compareProductNames(a, b));
-    default:
-      return sortProducts(sorted);
-  }
-}
-
-/**
- * Builds the Activity product picker from the movement snapshots. Using the
- * snapshot keeps renamed or deleted products selectable by the name they had
- * when the movement was recorded.
- */
-export function movementProductOptions(movements) {
-  const byId = new Map();
-  for (const movement of movements) {
-    if (!movement?.productId || byId.has(movement.productId)) continue;
-    const product = movementProductLabel(movement);
-    byId.set(movement.productId, {
-      id: movement.productId,
-      name: product.name,
-      sku: product.sku,
-      label: [product.name, product.sku].filter(Boolean).join(" · "),
-    });
-  }
-  return [...byId.values()].sort((a, b) => a.label.localeCompare(b.label));
-}
-
 /**
  * Filters the activity log by product, SKU, movement type, or note.
  *
  * Movements keep a product-name and SKU snapshot, so a renamed or deleted product
  * can still be found by the name it had when the movement was recorded.
  */
-export function filterMovements(movements, query, productId = "all") {
+export function filterMovements(movements, query) {
   const needle = String(query ?? "").trim().toLowerCase();
-  const selectedProduct = productId && productId !== "all" ? productId : null;
-  return movements.filter((movement) => {
-    if (selectedProduct && movement.productId !== selectedProduct) return false;
-    if (!needle) return true;
-    return [movement.productName, movement.sku, movement.note, movementLabel(movement.type)]
-      .some((field) => String(field ?? "").toLowerCase().includes(needle));
-  });
+  if (!needle) return movements;
+  return movements.filter((movement) => (
+    [movement.productName, movement.sku, movement.note, movementLabel(movement.type)]
+      .some((field) => String(field ?? "").toLowerCase().includes(needle))
+  ));
 }
 
-const CSV_COLUMNS = ["SKU", "Product", "Category", "Shade", "Brand", "Price (PHP)", "Quantity", "Stock status"];
+const CSV_COLUMNS = ["SKU", "Product", "Category", "Shade", "Brand", "Price (PHP)", "Quantity", "Reorder point", "Stock status"];
 
 function csvCell(value) {
   const text = String(value ?? "");
@@ -167,7 +153,8 @@ export function productsToCsv(products) {
     product.brand ?? "",
     Number(product.price).toFixed(2),
     product.quantity,
-    stockStatus(product.quantity).label,
+    product.reorderPoint ?? DEFAULT_REORDER_POINT,
+    stockStatus(product.quantity, product.reorderPoint).label,
   ]);
   return [CSV_COLUMNS, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
 }
@@ -226,9 +213,26 @@ export function nextSkuForCategory(products, category) {
 }
 
 export function applyMovement(products, movement) {
-  return products.map((product) => (
-    product.id === movement.productId ? { ...product, quantity: movement.quantityAfter } : product
-  ));
+  return products.map((product) => {
+    if (product.id !== movement.productId) return product;
+    let batches = [...(product.batches ?? [])];
+    if (BATCHED_IN_TYPES.includes(movement.type)) {
+      for (const allocation of movement.batchAllocations ?? []) {
+        if (!allocation.batchCode || !allocation.expiryDate) continue;
+        const existing = batches.find((batch) => batch.batchCode === allocation.batchCode && batch.expiryDate === allocation.expiryDate);
+        if (existing) existing.quantity += allocation.quantity;
+        else batches.push({ ...allocation });
+      }
+    } else if (movementDelta(movement) < 0) {
+      for (const allocation of movement.batchAllocations ?? []) {
+        if (!allocation.batchCode || !allocation.expiryDate) continue;
+        const existing = batches.find((batch) => batch.batchCode === allocation.batchCode && batch.expiryDate === allocation.expiryDate);
+        if (existing) existing.quantity = Math.max(0, existing.quantity - allocation.quantity);
+      }
+    }
+    batches = batches.filter((batch) => batch.quantity > 0);
+    return { ...product, quantity: movement.quantityAfter, batches };
+  });
 }
 
 export function catalogView(status, products) {
@@ -263,6 +267,7 @@ export function validateProductFields(form, mode) {
   const name = form.name.trim();
   const sku = form.sku.trim();
   const shade = form.shade.trim();
+  const reorderPoint = Number(form.reorderPoint);
 
   if (!name) errors.name = "Product name is required.";
   else if (name.length > PRODUCT_NAME_MAX || !hasMinLetters(name, 3)) errors.name = PRODUCT_NAME_MESSAGE;
@@ -278,6 +283,10 @@ export function validateProductFields(form, mode) {
   if (!shade) errors.shade = "Shade / color is required.";
   else if (shade.length > SHADE_MAX || !hasMinLetters(shade, 3)) errors.shade = SHADE_MESSAGE;
 
+  if (form.reorderPoint === "" || !Number.isInteger(reorderPoint) || reorderPoint < 0 || reorderPoint > MAX_PRODUCT_QUANTITY) {
+    errors.reorderPoint = `Reorder point must be a whole number from 0 to ${MAX_PRODUCT_QUANTITY.toLocaleString("en-US")}.`;
+  }
+
   const price = Number(form.price);
   if (form.price === "" || !Number.isFinite(price) || price < 0 || !hasAtMostTwoDecimalPlaces(price) || price > MAX_PRODUCT_PRICE) {
     errors.price = PRICE_MESSAGE;
@@ -290,21 +299,36 @@ export function validateProductFields(form, mode) {
     } else if (quantity > MAX_PRODUCT_QUANTITY) {
       errors.quantity = `Quantity must be at most ${MAX_PRODUCT_QUANTITY.toLocaleString("en-US")}.`;
     }
+    if (Number.isInteger(quantity) && quantity > 0) {
+      const batchCode = String(form.batchCode ?? "").trim();
+      if (!batchCode) errors.batchCode = "Batch / lot code is required for opening stock.";
+      else if (batchCode.length > 80) errors.batchCode = "Batch / lot code must be 80 characters or fewer.";
+      if (!isSupportedExpiryDate(form.expiryDate)) {
+        errors.expiryDate = `Enter a valid expiry date between ${MIN_EXPIRY_YEAR} and ${MAX_EXPIRY_YEAR}.`;
+      }
+    }
   }
 
   return errors;
 }
 
 export function createProductPayload(form) {
-  return {
+  const quantity = Number(form.quantity);
+  const payload = {
     name: form.name.trim(),
     category: form.category,
     sku: form.sku.trim(),
     brand: PRODUCT_BRAND,
     shade: form.shade.trim(),
+    reorderPoint: Number(form.reorderPoint),
     price: Number(form.price),
-    quantity: Number(form.quantity),
+    quantity,
   };
+  if (quantity > 0) {
+    payload.batchCode = String(form.batchCode ?? "").trim();
+    payload.expiryDate = form.expiryDate;
+  }
+  return payload;
 }
 
 export function updateProductPayload(form, product) {
@@ -313,10 +337,12 @@ export function updateProductPayload(form, product) {
   const sku = form.sku.trim();
   const shade = form.shade.trim();
   const price = Number(form.price);
+  const reorderPoint = Number(form.reorderPoint);
   if (name !== product.name) changes.name = name;
   if (sku !== product.sku) changes.sku = sku;
   if (form.category !== product.category) changes.category = form.category;
   if (shade !== (product.shade || "")) changes.shade = shade;
+  if (reorderPoint !== product.reorderPoint) changes.reorderPoint = reorderPoint;
   if (price !== product.price) changes.price = price;
   return Object.keys(changes).length ? changes : null;
 }
@@ -335,6 +361,14 @@ export function validateMovementFields(form, allowedTypes) {
   if (form.type === "adjustment" && form.direction !== "in" && form.direction !== "out") {
     errors.direction = "Direction must be in or out for an adjustment.";
   }
+  if (BATCHED_IN_TYPES.includes(form.type)) {
+    const batchCode = String(form.batchCode ?? "").trim();
+    if (!batchCode) errors.batchCode = "Batch / lot code is required for stock-in.";
+    else if (batchCode.length > 80) errors.batchCode = "Batch / lot code must be 80 characters or fewer.";
+    if (!isSupportedExpiryDate(form.expiryDate)) {
+      errors.expiryDate = `Enter a valid expiry date between ${MIN_EXPIRY_YEAR} and ${MAX_EXPIRY_YEAR}.`;
+    }
+  }
   const note = form.note.trim();
   if (note.length > MAX_MOVEMENT_NOTE) {
     errors.note = `Note must be ${MAX_MOVEMENT_NOTE} characters or fewer.`;
@@ -350,6 +384,10 @@ export function movementPayload(form, productId) {
   };
   const note = form.note.trim();
   if (note) payload.note = note;
+  if (BATCHED_IN_TYPES.includes(form.type)) {
+    payload.batchCode = form.batchCode.trim();
+    payload.expiryDate = form.expiryDate;
+  }
   if (form.type === "adjustment") payload.direction = form.direction === "out" ? "out" : "in";
   return payload;
 }

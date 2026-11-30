@@ -19,18 +19,20 @@
 - Sign in with store username and password
 - Admin and Employee roles (stored role `user` is labeled Employee in the UI)
 - Dashboard metrics, low-stock alerts, and inventory value (Admin)
-- Product catalogue with search, category, and stock-status filters, plus sorting by newest, name, stock level, or price
-- CSV export of whatever the inventory screen is currently showing (filtered and sorted)
-- Searchable, product-filterable **activity log**: per-product stock history with date, movement type, delta, before → after, and note
-- Product create, edit, and delete (Admin)
+- Searchable product catalogue with category and stock-status filters, paged at 25 / 50 / 100 rows
+- Searchable, paginated activity history; CSV export of the currently displayed inventory page
+- Searchable **activity log**: per-product stock history with date, movement type, delta, before → after, and note
+- Product create and edit (Admin); reversible archive and restore preserve stock and history
+- Per-SKU reorder points drive low-stock status and alerts (default: 5 units)
 - Shade families: one record per shade/SKU, so every shade gets its own card; clicking a card opens a details panel listing every shade of that product with its own stock, and **Add shade** prefills the family name, category, price, and next free SKU (Admin)
 - Sold-out shelf: out-of-stock products stay visible below the grid, dimmed but still actionable, so a restock is never one click further away
 - Restock list on the dashboard counts sold-out and low-stock shades together, emptiest first
 - Stock in / stock out and Admin movement types (restock, sale, adjustment, return)
-- Activity history with product name and SKU snapshots, searchable and filterable by product
+- Batch / lot codes and expiry dates on opening and incoming stock; tracked batches are consumed earliest-expiring first, legacy stock remains untracked, and accepted expiry dates run from 2025 to 2050
+- Activity history with product name and SKU snapshots, searchable by product, SKU, type, or note
 - Team account management (Admin): create, edit, reset password, delete
-- Stock bands: Out of stock (`0`), Low stock (`1–5`), In stock (`>5`)
-- Inventory limits: quantity **0–99,999**, price **₱0–₱10,000.00**, SKU `PREFIX-123` matched to category, brand locked to Ba'Oré, movement note ≤ **500** characters
+- Stock bands: Out of stock (`0`), Low stock (at or below that SKU's reorder point), In stock (above it)
+- Inventory limits: quantity and per-SKU reorder point **0–99,999**, price **₱0–₱10,000.00**, SKU `PREFIX-123` matched to category, brand locked to Ba'Oré, movement note ≤ **500** characters
 
 ## Project layout
 

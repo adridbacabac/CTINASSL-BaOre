@@ -1,8 +1,12 @@
 import { z } from "zod";
 import { HttpError } from "../http/errors.js";
 import { parseBody, parseObjectId } from "../http/validation.js";
+import { paginationQueryShape } from "../http/pagination.js";
+import { expiryDateSchema } from "../http/expiryDate.js";
 import {
   CATEGORIES,
+  DEFAULT_REORDER_POINT,
+  MAX_BATCH_CODE_LENGTH,
   MAX_PRODUCT_PRICE,
   MAX_PRODUCT_QUANTITY,
   PRODUCT_BRAND,
@@ -10,7 +14,7 @@ import {
   SHADE_MAX,
 } from "../models/constants.js";
 import { hasAtMostTwoDecimalPlaces, isNonnegativeInteger } from "../models/validators.js";
-import { createProduct, deleteProduct, getProduct, listProducts, updateProduct } from "../services/products.js";
+import { archiveProduct, createProduct, getProduct, getProductSummary, listProducts, restoreProduct, updateProduct } from "../services/products.js";
 import {
   BRAND_MESSAGE,
   hasMinLetters,
@@ -26,7 +30,9 @@ import {
 
 const CATEGORY_MESSAGE = `Category must be one of: ${CATEGORIES.join(", ")}.`;
 const QUANTITY_MESSAGE = `Quantity must be a whole number from 0 to ${MAX_PRODUCT_QUANTITY.toLocaleString("en-US")}.`;
+const REORDER_POINT_MESSAGE = `Reorder point must be a whole number from 0 to ${MAX_PRODUCT_QUANTITY.toLocaleString("en-US")}.`;
 const QUANTITY_EDIT_MESSAGE = "Quantity cannot be edited here. Record a stock movement to change it.";
+const BATCH_CODE_MESSAGE = `Batch / lot code must be ${MAX_BATCH_CODE_LENGTH} characters or fewer.`;
 
 const nameSchema = z.string({ error: "Product name is required." })
   .trim()
@@ -57,6 +63,12 @@ const quantitySchema = z.number({ error: QUANTITY_MESSAGE })
     QUANTITY_MESSAGE,
   );
 
+const reorderPointSchema = z.number({ error: REORDER_POINT_MESSAGE })
+  .refine(
+    (value) => isNonnegativeInteger(value) && Number.isSafeInteger(value) && value <= MAX_PRODUCT_QUANTITY,
+    REORDER_POINT_MESSAGE,
+  );
+
 const priceSchema = z.number({ error: PRICE_MESSAGE })
   .refine(
     (value) => hasAtMostTwoDecimalPlaces(value) && value >= 0 && value <= MAX_PRODUCT_PRICE,
@@ -70,6 +82,13 @@ const createSchema = z.strictObject({
   brand: brandSchema.optional(),
   shade: shadeSchema,
   quantity: quantitySchema.optional().default(0),
+  batchCode: z.string({ error: "Batch / lot code is required for opening stock." })
+    .trim()
+    .min(1, "Batch / lot code is required for opening stock.")
+    .max(MAX_BATCH_CODE_LENGTH, BATCH_CODE_MESSAGE)
+    .optional(),
+  expiryDate: expiryDateSchema.optional(),
+  reorderPoint: reorderPointSchema.optional().default(DEFAULT_REORDER_POINT),
   price: priceSchema,
 }).superRefine((value, ctx) => {
   if (!skuMatchesCategory(value.sku, value.category)) {
@@ -77,6 +96,16 @@ const createSchema = z.strictObject({
   }
   if (value.brand !== undefined && !isLockedBrand(value.brand)) {
     ctx.addIssue({ code: "custom", path: ["brand"], message: BRAND_MESSAGE });
+  }
+  if (value.quantity > 0) {
+    if (value.batchCode === undefined) {
+      ctx.addIssue({ code: "custom", path: ["batchCode"], message: "Batch / lot code is required for opening stock." });
+    }
+    if (value.expiryDate === undefined) {
+      ctx.addIssue({ code: "custom", path: ["expiryDate"], message: "Expiry date is required for opening stock." });
+    }
+  } else if (value.batchCode !== undefined || value.expiryDate !== undefined) {
+    ctx.addIssue({ code: "custom", message: "Batch and expiry are only allowed when opening quantity is greater than 0." });
   }
 });
 
@@ -86,12 +115,17 @@ const updateSchema = z.strictObject({
   sku: skuSchema.optional(),
   brand: brandSchema.optional(),
   shade: shadeSchema.optional(),
+  reorderPoint: reorderPointSchema.optional(),
   price: priceSchema.optional(),
 }).refine((value) => Object.keys(value).length > 0, "Send at least one field to update.");
 
 const listQuerySchema = z.strictObject({
   search: z.string({ error: "Search must be text." }).trim().max(100, "Search must be 100 characters or fewer.").optional(),
+  family: z.string({ error: "Family must be text." }).trim().min(1).max(PRODUCT_NAME_MAX).optional(),
   category: categorySchema.optional(),
+  stockStatus: z.enum(["in_stock", "low_stock", "out_of_stock"]).optional(),
+  archived: z.enum(["true", "false"], { error: "Archived must be true or false." }).optional(),
+  ...paginationQueryShape,
 });
 
 function productId(req) {
@@ -107,7 +141,14 @@ function rejectQuantityEdit(body) {
 export const productsController = {
   async list(req, res) {
     const query = parseBody(listQuerySchema, req.query);
-    res.json({ products: await listProducts(query) });
+    if (query.archived === "true" && req.user.role !== "admin") {
+      throw new HttpError(403, "You do not have access to this action.");
+    }
+    res.json(await listProducts(query));
+  },
+
+  async summary(req, res) {
+    res.json({ summary: await getProductSummary() });
   },
 
   async get(req, res) {
@@ -135,7 +176,15 @@ export const productsController = {
   },
 
   async remove(req, res) {
-    await deleteProduct(productId(req));
-    res.json({ message: "Product deleted." });
+    const product = await archiveProduct(productId(req));
+    res.json({ message: "Product archived.", product });
+  },
+
+  async archive(req, res) {
+    res.json({ product: await archiveProduct(productId(req)) });
+  },
+
+  async restore(req, res) {
+    res.json({ product: await restoreProduct(productId(req)) });
   },
 };

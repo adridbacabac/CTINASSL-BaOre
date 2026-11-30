@@ -1,6 +1,16 @@
 import React from "react";
 import { Sparkles, X } from "lucide-react";
-import { MAX_PRODUCT_PRICE, MAX_PRODUCT_QUANTITY, PRODUCT_BRAND, PRODUCT_NAME_MAX, SHADE_MAX, SKU_LIMIT } from "../../lib/constants";
+import {
+  DEFAULT_REORDER_POINT,
+  MAX_EXPIRY_DATE,
+  MAX_PRODUCT_PRICE,
+  MAX_PRODUCT_QUANTITY,
+  MIN_EXPIRY_DATE,
+  PRODUCT_BRAND,
+  PRODUCT_NAME_MAX,
+  SHADE_MAX,
+  SKU_LIMIT,
+} from "../../lib/constants";
 import { skuPrefixForCategory } from "../../lib/validation";
 
 function FieldError({ message }) {
@@ -22,6 +32,7 @@ export function ProductModal({
 }) {
   const skuHint = skuPrefixForCategory(form.category) || "FAC";
   const title = editId ? "Edit product" : shadeFamily ? `Add a shade of ${shadeFamily}` : "Add a new product";
+  const needsOpeningBatch = !editId && Number(form.quantity) > 0;
 
   React.useEffect(() => {
     if (!productModal) return undefined;
@@ -146,6 +157,56 @@ export function ProductModal({
                   />
                   <span className="field-hint">Maximum ₱10,000.00</span>
                   <FieldError message={fieldErrors.price} />
+                </label>
+              </div>
+              {needsOpeningBatch && (
+                <>
+                  <div className="form-grid">
+                    <label>
+                      Batch / lot code
+                      <input
+                        value={form.batchCode}
+                        maxLength={80}
+                        required
+                        aria-invalid={Boolean(fieldErrors.batchCode)}
+                        onChange={(e) => setForm({ ...form, batchCode: e.target.value })}
+                        placeholder="e.g. LOT-2026-04"
+                      />
+                      <FieldError message={fieldErrors.batchCode} />
+                    </label>
+                    <label>
+                      Expiry date
+                      <input
+                        type="date"
+                        value={form.expiryDate}
+                        min={MIN_EXPIRY_DATE}
+                        max={MAX_EXPIRY_DATE}
+                        required
+                        aria-invalid={Boolean(fieldErrors.expiryDate)}
+                        onChange={(e) => setForm({ ...form, expiryDate: e.target.value })}
+                      />
+                      <FieldError message={fieldErrors.expiryDate} />
+                    </label>
+                  </div>
+                  <span className="field-hint">Opening stock is tracked in this batch. Dates are limited to 2025 to 2050.</span>
+                </>
+              )}
+              <div className="form-grid">
+                <label className="form-grid-full">
+                  Reorder point (units)
+                  <input
+                    type="number"
+                    min="0"
+                    max={MAX_PRODUCT_QUANTITY}
+                    step="1"
+                    inputMode="numeric"
+                    value={form.reorderPoint}
+                    aria-invalid={Boolean(fieldErrors.reorderPoint)}
+                    onChange={(e) => setForm({ ...form, reorderPoint: e.target.value })}
+                    placeholder={String(DEFAULT_REORDER_POINT)}
+                  />
+                  <span className="field-hint">Mark as low stock at or below this quantity. Set 0 to disable low-stock status; out-of-stock items still need restocking.</span>
+                  <FieldError message={fieldErrors.reorderPoint} />
                 </label>
               </div>
               <div className="form-actions">

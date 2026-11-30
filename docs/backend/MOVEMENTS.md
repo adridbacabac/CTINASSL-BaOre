@@ -16,13 +16,13 @@ The role is the database role loaded for the request.
 
 ## Endpoints
 
-Errors use `{ "error": "..." }`. Lists use the same envelope as products.
+Errors use `{ "error": "..." }`. List endpoints return a page of movements and pagination metadata.
 
 | Method and path | Body | Success |
 |---|---|---|
-| `GET /api/movements` | None | `200` `{ "movements": [movement, ...] }`, newest first |
-| `GET /api/movements/mine` | None | `200` `{ "movements": [movement, ...] }`, newest first |
-| `POST /api/movements` | `productId`, `type`, `quantity`, optional `note`, and `direction` for an adjustment | `201` `{ "movement": movement }` |
+| `GET /api/movements` | Optional query `search`, `page`, `pageSize` | `200` `{ "movements": [movement, ...], "pagination": { ... } }`, newest first |
+| `GET /api/movements/mine` | Optional query `search`, `page`, `pageSize` | `200` `{ "movements": [movement, ...], "pagination": { ... } }`, newest first |
+| `POST /api/movements` | `productId`, `type`, `quantity`, optional `note`, `batchCode` and `expiryDate` for stock-in types, and `direction` for an adjustment | `201` `{ "movement": movement }` |
 
 A movement looks like:
 
@@ -38,11 +38,18 @@ A movement looks like:
   "note": "Counter sale",
   "quantityBefore": 10,
   "quantityAfter": 8,
+  "batchAllocations": [
+    { "batchCode": "LOT-2026-04", "expiryDate": "2027-10-31", "quantity": 2 }
+  ],
   "createdAt": "2026-11-21T00:00:00.000Z"
 }
 ```
 
 `direction` is present only for an adjustment, and is `in` or `out`. `note` is present only when one was saved. `userId` is the account that recorded the movement. The response does not include a password hash or the product's other fields.
+
+`batchAllocations` snapshots batches affected by the movement. Stock-in records the received batch; stock-out records batches consumed earliest-expiry-first. A null `batchCode` and `expiryDate` allocation means stock was consumed from the untracked opening/legacy balance.
+
+`search` matches product name, SKU, movement type, and note as case-insensitive plain text. `page` is a positive integer; `pageSize` is `25`, `50`, or `100` (default `25`). Pages beyond the current result range are clamped to the last page. `pagination` contains `page`, `pageSize`, `totalItems`, and `totalPages` (zero when there are no results).
 
 ## Movement types
 
@@ -70,6 +77,8 @@ The body is a strict Zod object. Unknown fields, including a client-supplied `qu
 | `quantity` | A JSON whole number from **1 to 99,999**. Zero, negatives, decimals, and numeric strings are rejected. |
 | `direction` | Required for `adjustment`, and must be `in` or `out`. Rejected for every other type. |
 | `note` | Optional text. Trimmed. At most **500** characters. An empty note is not stored. |
+| `batchCode` | Required for `restock`, `stock_in`, and `return`; trimmed, 1–80 characters. |
+| `expiryDate` | Required for `restock`, `stock_in`, and `return`; valid calendar date from **2025-01-01 to 2050-12-31** in `YYYY-MM-DD` format. Past dates within that range can be recorded for accurate stock history. |
 
 A restock (or other positive delta) that would push on-hand stock above **99,999** returns `400`.
 
@@ -80,10 +89,10 @@ A restock (or other positive delta) that would push on-hand stock above **99,999
 1. Load the product in the session. Missing means `404`.
 2. Reject a type the caller's role cannot use.
 3. Compute the delta.
-4. For a negative delta, update the product only when `quantity` is at least the requested amount: `$inc` by the delta, and read the document from before the update.
-5. For a positive delta, `$inc` with the product id as the only filter.
-6. If the negative update matches nothing, abort with `409` `There is not enough stock for that movement.` No movement is inserted.
-7. Insert the movement with `quantityBefore` from the pre-update product, `quantityAfter` equal to that plus the delta, and `productName` and `sku` copied from that same product. `userId` is the caller.
+4. For stock-in, merge the incoming quantity into its batch (or create a batch); a repeated batch code with a different expiry is rejected.
+5. For a negative delta, calculate allocations by earliest expiry, then untracked stock; update the product quantity and remaining batch quantities atomically.
+6. If there is not enough stock, abort with `409` `There is not enough stock for that movement.` No movement is inserted.
+7. Insert the movement with before/after totals, batch allocations, and product name/SKU snapshots. `userId` is the caller.
 8. Commit.
 
 A failed insert aborts the quantity change as well. A transient transaction error reruns the whole transaction up to 5 times, then returns `503`. Two stock-outs of the last units cannot both commit: only one update matches `quantity >= amount`.
@@ -97,6 +106,7 @@ Movements are not updated when a product is renamed, and they are not deleted wh
 ## Limitations
 
 - The inventory screen calls this API. It updates the shown quantity from `quantityAfter` and does not write the movement to browser storage.
-- There is no pagination and no filter by product.
+- Current starter-catalogue opening stock includes tracked batch codes and expiry dates. Older legacy opening stock may remain untracked rather than receiving invented batch data. New product opening stock requires a batch code and expiry date at creation.
+- The activity screen requests one page at a time; there is no filter by product.
 - `GET` responses do not include the account's name. The client can match `userId` to the account list.
-- A deleted product's id remains on the movement. Fetching that product returns `404`.
+- An archived product's id remains on each movement; product detail still returns the archived record, while active product lists omit it.

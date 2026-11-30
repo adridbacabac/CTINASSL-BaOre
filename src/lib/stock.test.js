@@ -22,6 +22,15 @@ describe("restock helpers", () => {
     assert.deepEqual(needsRestockProducts([product("six", 6)]), []);
   });
 
+  test("uses an independent reorder point for each SKU", () => {
+    const items = [
+      { ...product("large", 500), reorderPoint: 25 },
+      { ...product("small", 4), reorderPoint: 10 },
+    ];
+    assert.deepEqual(lowStockProducts(items).map((item) => item.id), ["small"]);
+    assert.deepEqual(needsRestockProducts(items).map((item) => item.id), ["small"]);
+  });
+
   test("does not reorder or modify the catalogue", () => {
     const items = [product("full", 20), product("sold", 0), product("mid", 2)];
     const before = items.map((item) => item.id);

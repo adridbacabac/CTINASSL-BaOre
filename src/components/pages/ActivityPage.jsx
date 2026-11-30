@@ -1,15 +1,30 @@
 import React from "react";
 import { History, RefreshCw, Search, Sparkles } from "lucide-react";
 import { movementStaff } from "../../lib/accounts";
-import { activityView, filterMovements, movementProductLabel, movementProductOptions } from "../../lib/products";
+import { activityView, movementProductLabel } from "../../lib/products";
+import { DEFAULT_PAGE_SIZE } from "../../lib/constants";
+import { PaginationControls } from "../layout/PaginationControls";
 
-export function ActivityPage({ movements, movementsStatus, movementsError, loadMovements, accounts, currentUser, movementDelta, movementLabel }) {
+export function ActivityPage({ movements, movementsStatus, movementsError, movementsPagination, loadMovements, accounts, currentUser, movementDelta, movementLabel }) {
   const [search, setSearch] = React.useState("");
-  const [productFilter, setProductFilter] = React.useState("all");
-  const productOptions = React.useMemo(() => movementProductOptions(movements), [movements]);
-  const visibleMovements = filterMovements(movements, search, productFilter);
-  const view = activityView(movementsStatus, visibleMovements);
-  const filtering = search.trim().length > 0 || productFilter !== "all";
+  const [requestSearch, setRequestSearch] = React.useState("");
+  const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(DEFAULT_PAGE_SIZE);
+  React.useEffect(() => {
+    const timer = setTimeout(() => setRequestSearch(search), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+  React.useEffect(() => {
+    let active = true;
+    loadMovements({ page, pageSize, search: requestSearch.trim() }).then((pagination) => {
+      if (active && pagination?.page && pagination.page !== page) setPage(pagination.page);
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadMovements, page, pageSize, requestSearch]);
+  const view = activityView(movementsStatus, movements);
+  const searching = search.trim().length > 0;
 
   return (
           <section className="content-card inventory-card page-block">
@@ -21,27 +36,20 @@ export function ActivityPage({ movements, movementsStatus, movementsError, loadM
               </div>
               {(view === "ready" || view === "empty") && (
                 <span className="pill-chip">
-                  {filtering ? `${visibleMovements.length} of ${movements.length}` : movements.length} records
+                  {movementsPagination.totalItems} records
                 </span>
               )}
             </div>
 
-            <div className="toolbar inventory-toolbar">
+            <div className="toolbar">
               <label className="search-box">
                 <Search size={16} />
                 <input
                   aria-label="Search stock movements"
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => { setPage(1); setSearch(e.target.value); }}
                   placeholder="Search product, SKU, type, or note..."
                 />
-              </label>
-              <label className="inventory-filter">
-                <span>Product</span>
-                <select aria-label="Filter by product" value={productFilter} onChange={(e) => setProductFilter(e.target.value)}>
-                  <option value="all">All products</option>
-                  {productOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-                </select>
               </label>
             </div>
 
@@ -56,7 +64,7 @@ export function ActivityPage({ movements, movementsStatus, movementsError, loadM
                 <History size={26} />
                 <strong>Activity could not be loaded</strong>
                 <span>{movementsError}</span>
-                <button type="button" className="secondary-btn" onClick={loadMovements}><RefreshCw size={15} /> Try again</button>
+                <button type="button" className="secondary-btn" onClick={() => loadMovements({ page, pageSize, search: requestSearch.trim() })}><RefreshCw size={15} /> Try again</button>
               </div>
             ) : view === "ready" ? (
               <div className="table-wrap">
@@ -68,11 +76,12 @@ export function ActivityPage({ movements, movementsStatus, movementsError, loadM
                       <th>Product</th>
                       <th>Type</th>
                       <th>Change</th>
+                      <th>Batch / expiry</th>
                       <th>Note</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {visibleMovements.map((movement) => {
+                    {movements.map((movement) => {
                       const product = movementProductLabel(movement);
                       const staff = movementStaff(movement, accounts, currentUser);
                       const delta = movementDelta(movement);
@@ -90,6 +99,15 @@ export function ActivityPage({ movements, movementsStatus, movementsError, loadM
                           </td>
                           <td><span className="category-tag">{movementLabel(movement.type)}</span></td>
                           <td className={delta < 0 ? "warn-text" : "price-cell"}>{delta > 0 ? `+${delta}` : delta}</td>
+                          <td>
+                            {(movement.batchAllocations ?? []).length
+                              ? movement.batchAllocations.map((allocation, index) => (
+                                <span className="movement-batch" key={`${allocation.batchCode ?? "untracked"}-${allocation.expiryDate ?? ""}-${index}`}>
+                                  {allocation.batchCode || "Untracked"}{allocation.expiryDate ? ` · exp ${allocation.expiryDate}` : ""} ({allocation.quantity})
+                                </span>
+                              ))
+                              : "—"}
+                          </td>
                           <td>{movement.note || "—"}</td>
                         </tr>
                       );
@@ -100,9 +118,16 @@ export function ActivityPage({ movements, movementsStatus, movementsError, loadM
             ) : (
               <div className="empty-state">
                 <History size={26} />
-                <strong>{movements.length ? "No movements match your filters" : "No stock movements yet"}</strong>
-                <span>{movements.length ? "Try another product, search term, or movement type." : "Sales, restocks, and adjustments will be listed here."}</span>
+                <strong>{searching ? "No movements match your search" : "No stock movements yet"}</strong>
+                <span>{searching ? "Try a product name, SKU, movement type, or note." : "Sales, restocks, and adjustments will be listed here."}</span>
               </div>
+            )}
+            {view !== "loading" && view !== "error" && (
+              <PaginationControls
+                pagination={movementsPagination}
+                onPageChange={setPage}
+                onPageSizeChange={(size) => { setPage(1); setPageSize(size); }}
+              />
             )}
           </section>
   );

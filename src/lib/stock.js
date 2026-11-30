@@ -1,34 +1,39 @@
-import { LOW_STOCK } from "./constants.js";
+import { DEFAULT_REORDER_POINT } from "./constants.js";
 
-export function stockBand(quantity) {
+export function stockBand(quantity, reorderPoint = DEFAULT_REORDER_POINT) {
   const qty = Number(quantity);
+  const threshold = Number.isInteger(reorderPoint) && reorderPoint >= 0
+    ? reorderPoint
+    : DEFAULT_REORDER_POINT;
   if (!Number.isFinite(qty) || qty <= 0) return "out";
-  if (qty <= LOW_STOCK) return "low";
+  if (qty <= threshold) return "low";
   return "in";
 }
 
-export function stockStatus(quantity) {
-  const band = stockBand(quantity);
+export function stockStatus(quantity, reorderPoint = DEFAULT_REORDER_POINT) {
+  const band = stockBand(quantity, reorderPoint);
   if (band === "out") return { label: "Out of stock", className: "out" };
   if (band === "low") return { label: "Low stock", className: "low" };
   return { label: "In stock", className: "ok" };
 }
 
 export function lowStockProducts(products) {
-  return products.filter((product) => stockBand(product.quantity) === "low");
+  return products.filter((product) => !product.isArchived && stockBand(product.quantity, product.reorderPoint) === "low");
 }
 
 /**
- * Everything that needs attention: sold out (0) and low stock (1–5), emptiest first.
+ * Everything that needs attention: sold out (0) and below its SKU's reorder point,
+ * emptiest first.
  *
  * The dashboard's "needs a little love" list uses this, so a sold-out product can no
  * longer disappear from the restock story. The stat cards still count the two bands
- * separately, so "Low stock" (1–5) and "Out of stock" (0) never double-count.
+ * separately, so low-stock and out-of-stock products never double-count.
  */
 export function needsRestockProducts(products) {
   return products
     .filter((product) => {
-      const band = stockBand(product.quantity);
+      if (product.isArchived) return false;
+      const band = stockBand(product.quantity, product.reorderPoint);
       return band === "low" || band === "out";
     })
     .sort((a, b) => Number(a.quantity) - Number(b.quantity) || a.name.localeCompare(b.name));
@@ -36,6 +41,7 @@ export function needsRestockProducts(products) {
 
 export function catalogueTotals(products) {
   return products.reduce((totals, product) => {
+    if (product.isArchived) return totals;
     const units = Number(product.quantity);
     const price = Number(product.price);
     const quantity = Number.isFinite(units) ? units : 0;
@@ -43,7 +49,7 @@ export function catalogueTotals(products) {
     totals.productCount += 1;
     totals.totalUnits += quantity;
     totals.inventoryValue += quantity * pesos;
-    const band = stockBand(quantity);
+    const band = stockBand(quantity, product.reorderPoint);
     if (band === "out") totals.outOfStock += 1;
     else if (band === "low") totals.lowStock += 1;
     else totals.inStock += 1;

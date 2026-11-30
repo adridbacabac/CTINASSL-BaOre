@@ -8,6 +8,24 @@ import {
 } from "./constants.js";
 import { isNonnegativeInteger, isPositiveInteger } from "./validators.js";
 
+const batchAllocationSchema = new mongoose.Schema(
+  {
+    batchCode: { type: String, trim: true, maxlength: 80, default: null },
+    expiryDate: { type: Date, default: null },
+    quantity: {
+      type: Number,
+      required: true,
+      min: 1,
+      max: MAX_MOVEMENT_QUANTITY,
+      validate: {
+        validator: (value) => isPositiveInteger(value) && value <= MAX_MOVEMENT_QUANTITY,
+        message: `Batch allocation must be a whole number from 1 to ${MAX_MOVEMENT_QUANTITY}.`,
+      },
+    },
+  },
+  { _id: false },
+);
+
 const stockMovementSchema = new mongoose.Schema(
   {
     productId: { type: mongoose.Schema.Types.ObjectId, ref: "Product", required: true },
@@ -63,6 +81,7 @@ const stockMovementSchema = new mongoose.Schema(
     productName: { type: String, required: true, trim: true, maxlength: 120 },
     // Snapshot of Product.sku, so it uses the same 7-character shape as the source field.
     sku: { type: String, required: true, trim: true, uppercase: true, maxlength: 7 },
+    batchAllocations: { type: [batchAllocationSchema], default: [] },
   },
   {
     collection: "stockMovements",

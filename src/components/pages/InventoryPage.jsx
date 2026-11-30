@@ -1,6 +1,8 @@
 import React from "react";
-import { ClipboardList, Download, Package, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
-import { catalogView, inventorySortOptions, partitionByAvailability, productsToCsv, sortInventory } from "../../lib/products";
+import { Archive, ClipboardList, Download, Package, Pencil, Plus, RefreshCw, RotateCcw, Search } from "lucide-react";
+import { catalogView, partitionByAvailability, productsToCsv } from "../../lib/products";
+import { DEFAULT_PAGE_SIZE } from "../../lib/constants";
+import { PaginationControls } from "../layout/PaginationControls";
 import cloudNineBlushImage from "../../Product Images/Cloud Nine Blush.png";
 import dewyGlowFoundationImage from "../../Product Images/Dewy Glow Foundation.png";
 import lashMuseMascaraImage from "../../Product Images/Lash Muse Mascara.png";
@@ -53,11 +55,18 @@ function downloadCsv(filename, csv) {
   URL.revokeObjectURL(url);
 }
 
-function ProductCard({ item, index, isAdmin, money, stockStatus, soldOut, productPending, movementPending, openMovement, openEditProduct, deleteProduct, openProductDetail }) {
-  const status = stockStatus(item.quantity);
+function ProductCard({ item, index, isAdmin, archiveView, money, stockStatus, soldOut, productPending, movementPending, openMovement, openEditProduct, archiveProduct, restoreProduct, openProductDetail }) {
+  const status = stockStatus(item.quantity, item.reorderPoint);
   const image = productImageFor(item);
   const quantityClass = status.className === "ok" ? "" : `qty-${status.className}`;
   const shadeLabel = item.shade ? ` ${item.shade}` : "";
+  const nextExpiryBatch = item.batches?.length
+    ? item.batches.reduce((soonest, batch) => batch.expiryDate < soonest.expiryDate ? batch : soonest)
+    : null;
+  const nextExpiryDate = nextExpiryBatch ? new Date(`${nextExpiryBatch.expiryDate}T00:00:00.000Z`) : null;
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const daysUntilExpiry = nextExpiryDate ? Math.ceil((nextExpiryDate - today) / 86_400_000) : null;
 
   // The whole card opens the detail view, so every action button has to stop the
   // click from bubbling or the modal would open behind the action the person chose.
@@ -71,7 +80,7 @@ function ProductCard({ item, index, isAdmin, money, stockStatus, soldOut, produc
 
   return (
     <article
-      className={`product-card ${soldOut ? "is-out" : ""}`}
+      className={`product-card ${soldOut ? "is-out" : ""} ${archiveView ? "is-archived" : ""}`}
       role="button"
       tabIndex={0}
       aria-label={`Open details for ${item.name}${shadeLabel}`}
@@ -96,7 +105,10 @@ function ProductCard({ item, index, isAdmin, money, stockStatus, soldOut, produc
             <span className="product-category">{item.category}</span>
             <h4>{item.name}</h4>
           </div>
-          <span className={`stock-pill ${status.className}`}>{status.label}</span>
+          <div className="product-card-status">
+            {archiveView && <span className="stock-pill archived">Archived</span>}
+            <span className={`stock-pill ${status.className}`}>{status.label}</span>
+          </div>
         </div>
         <div className="product-card-meta">
           <span>SKU <b>{item.sku}</b></span>
@@ -110,19 +122,36 @@ function ProductCard({ item, index, isAdmin, money, stockStatus, soldOut, produc
             <b className={quantityClass}>{item.quantity} <small>{status.className === "ok" ? "pcs" : "left"}</small></b>
           </div>
         </div>
+        {nextExpiryBatch && (
+          <div className="product-expiry-summary">
+            <span>Next expiry</span>
+            <b>{nextExpiryDate.toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })}</b>
+            {daysUntilExpiry < 0
+              ? <span className="expiry-flag expired">Expired</span>
+              : daysUntilExpiry <= 30 && <span className="expiry-flag soon">Expiring soon</span>}
+          </div>
+        )}
         <div className="product-card-actions" aria-label={`Actions for ${item.name}`}>
-          <button type="button" className="product-action product-action-stock" aria-label={`Update stock for ${item.name}${shadeLabel}`} title={isAdmin ? "Update stock" : "Record stock in or stock out"} disabled={productPending || movementPending} onClick={(event) => { event.stopPropagation(); openMovement(item); }}>
-            <ClipboardList size={15} /><span>Stock</span>
-          </button>
+          {!archiveView && (
+            <button type="button" className="product-action product-action-stock" aria-label={`Update stock for ${item.name}${shadeLabel}`} title={isAdmin ? "Update stock" : "Record stock in or stock out"} disabled={productPending || movementPending} onClick={(event) => { event.stopPropagation(); openMovement(item); }}>
+              <ClipboardList size={15} /><span>Stock</span>
+            </button>
+          )}
           {isAdmin && (
+            archiveView ? (
+              <button type="button" className="product-action" aria-label={`Restore ${item.name}${shadeLabel}`} title="Restore to active inventory" disabled={productPending} onClick={(event) => { event.stopPropagation(); restoreProduct(item); }}>
+                <RotateCcw size={15} /><span>Restore</span>
+              </button>
+            ) : (
             <>
               <button type="button" className="product-action" aria-label={`Edit ${item.name}${shadeLabel}`} title="Edit product" disabled={productPending || movementPending} onClick={(event) => { event.stopPropagation(); openEditProduct(item); }}>
                 <Pencil size={15} /><span>Edit</span>
               </button>
-              <button type="button" className="product-action product-action-danger" aria-label={`Delete ${item.name}${shadeLabel}`} title="Delete product" disabled={productPending || movementPending} onClick={(event) => { event.stopPropagation(); deleteProduct(item); }}>
-                <Trash2 size={15} /><span>Delete</span>
+              <button type="button" className="product-action" aria-label={`Archive ${item.name}${shadeLabel}`} title="Archive product" disabled={productPending || movementPending} onClick={(event) => { event.stopPropagation(); archiveProduct(item); }}>
+                <Archive size={15} /><span>Archive</span>
               </button>
             </>
+            )
           )}
         </div>
       </div>
@@ -130,19 +159,75 @@ function ProductCard({ item, index, isAdmin, money, stockStatus, soldOut, produc
   );
 }
 
-export function InventoryPage({ isAdmin, openAddProduct, openProductDetail, items, productsStatus, productsError, productPending, movementPending, loadProducts, money, filteredItems, search, setSearch, filter, setFilter, categories, stockStatus, openMovement, openEditProduct, deleteProduct }) {
+export function InventoryPage({
+  isAdmin,
+  openAddProduct,
+  openProductDetail,
+  items,
+  archivedItems,
+  productsStatus,
+  productsError,
+  productPagination,
+  archivedProductsStatus,
+  archivedProductsError,
+  archivedPagination,
+  loadProducts,
+  loadArchivedProducts,
+  archiveView,
+  setArchiveView,
+  productPending,
+  movementPending,
+  money,
+  search,
+  setSearch,
+  filter,
+  setFilter,
+  categories,
+  stockStatus,
+  openMovement,
+  openEditProduct,
+  archiveProduct,
+  restoreProduct,
+}) {
   const [stockFilter, setStockFilter] = React.useState("all");
-  const [sortBy, setSortBy] = React.useState("newest");
-  const visibleItems = sortInventory(
-    filteredItems.filter((item) => stockFilter === "all" || stockStatus(item.quantity).className === stockFilter),
-    sortBy,
-  );
-  const catalogState = catalogView(productsStatus, items);
+  const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(DEFAULT_PAGE_SIZE);
+  const [requestSearch, setRequestSearch] = React.useState(search);
+  React.useEffect(() => {
+    const timer = setTimeout(() => setRequestSearch(search), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const apiStockStatus = { ok: "in_stock", low: "low_stock", out: "out_of_stock" }[stockFilter];
+  const requestQuery = {
+    page,
+    pageSize,
+    search: requestSearch.trim(),
+    ...(filter === "All categories" ? {} : { category: filter }),
+    ...(apiStockStatus ? { stockStatus: apiStockStatus } : {}),
+  };
+  React.useEffect(() => {
+    let active = true;
+    const load = archiveView ? loadArchivedProducts : loadProducts;
+    load(requestQuery).then((pagination) => {
+      if (active && pagination?.page && pagination.page !== page) setPage(pagination.page);
+    });
+    return () => {
+      active = false;
+    };
+  }, [archiveView, filter, loadArchivedProducts, loadProducts, page, pageSize, requestSearch, stockFilter]);
+
+  const sourceItems = archiveView ? archivedItems : items;
+  const sourceStatus = archiveView ? archivedProductsStatus : productsStatus;
+  const sourceError = archiveView ? archivedProductsError : productsError;
+  const pagination = archiveView ? archivedPagination : productPagination;
+  const visibleItems = sourceItems;
+  const catalogState = catalogView(sourceStatus, sourceItems);
   const { available, outOfStock } = partitionByAvailability(visibleItems);
 
   function exportCsv() {
     const stamp = new Date().toISOString().slice(0, 10);
-    downloadCsv(`baore-inventory-${stamp}.csv`, productsToCsv(visibleItems));
+    downloadCsv(`baore-inventory-page-${page}-${stamp}.csv`, productsToCsv(visibleItems));
   }
 
   function renderCard(item, index, soldOut) {
@@ -152,6 +237,7 @@ export function InventoryPage({ isAdmin, openAddProduct, openProductDetail, item
         item={item}
         index={index}
         isAdmin={isAdmin}
+        archiveView={archiveView}
         money={money}
         stockStatus={stockStatus}
         soldOut={soldOut}
@@ -159,7 +245,8 @@ export function InventoryPage({ isAdmin, openAddProduct, openProductDetail, item
         movementPending={movementPending}
         openMovement={openMovement}
         openEditProduct={openEditProduct}
-        deleteProduct={deleteProduct}
+        archiveProduct={archiveProduct}
+        restoreProduct={restoreProduct}
         openProductDetail={openProductDetail}
       />
     );
@@ -170,43 +257,43 @@ export function InventoryPage({ isAdmin, openAddProduct, openProductDetail, item
       <section className="content-card inventory-card">
         <div className="card-head">
           <div>
-            <h3>All products</h3>
-            <p>{isAdmin ? "Your complete Ba'Oré cosmetics catalogue." : "Quantities you can sell from today."}</p>
+            <h3>{archiveView ? "Archived products" : "All products"}</h3>
+            <p>{archiveView ? "Inactive products, retained for recovery and history." : isAdmin ? "Your complete Ba'Oré cosmetics catalogue." : "Quantities you can sell from today."}</p>
           </div>
           <div className="card-head-tools">
-            <span className="pill-chip">{visibleItems.length} products</span>
-            <button type="button" className="secondary-btn" onClick={exportCsv} disabled={productsStatus !== "ready" || visibleItems.length === 0} title="Download the products shown as a CSV file">
+            <span className="pill-chip">{pagination.totalItems} products</span>
+            {isAdmin && (
+              <button type="button" className="secondary-btn" onClick={() => { setPage(1); setArchiveView(!archiveView); }} disabled={productPending}>
+                {archiveView ? <Package size={15} /> : <Archive size={15} />}
+                {archiveView ? "Active inventory" : "Archived"}
+              </button>
+            )}
+            <button type="button" className="secondary-btn" onClick={exportCsv} disabled={sourceStatus !== "ready" || visibleItems.length === 0} title="Download this page as a CSV file">
               <Download size={15} /> Export CSV
             </button>
-            {isAdmin && <button type="button" className="primary-btn inventory-add-btn" onClick={openAddProduct} disabled={productsStatus !== "ready" || productPending}><Plus size={15} /> Add product</button>}
+            {isAdmin && !archiveView && <button type="button" className="primary-btn inventory-add-btn" onClick={openAddProduct} disabled={productsStatus !== "ready" || productPending}><Plus size={15} /> Add product</button>}
           </div>
         </div>
 
         <div className="toolbar inventory-toolbar">
           <label className="search-box">
             <Search size={16} />
-            <input aria-label="Search products" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search product, shade, or SKU..." />
+            <input aria-label="Search products" value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} placeholder="Search product, shade, or SKU..." />
           </label>
           <label className="inventory-filter">
             <span>Category</span>
-            <select aria-label="Filter by category" value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <select aria-label="Filter by category" value={filter} onChange={(e) => { setPage(1); setFilter(e.target.value); }}>
               <option>All categories</option>
               {categories.map((category) => <option key={category}>{category}</option>)}
             </select>
           </label>
           <label className="inventory-filter">
             <span>Stock status</span>
-            <select aria-label="Filter by stock status" value={stockFilter} onChange={(e) => setStockFilter(e.target.value)}>
+            <select aria-label="Filter by stock status" value={stockFilter} onChange={(e) => { setPage(1); setStockFilter(e.target.value); }}>
               <option value="all">All stock</option>
               <option value="ok">In stock</option>
               <option value="low">Low stock</option>
               <option value="out">Out of stock</option>
-            </select>
-          </label>
-          <label className="inventory-filter">
-            <span>Sort by</span>
-            <select aria-label="Sort products" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-              {inventorySortOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
             </select>
           </label>
         </div>
@@ -222,8 +309,8 @@ export function InventoryPage({ isAdmin, openAddProduct, openProductDetail, item
           <div className="empty-state">
             <Package size={26} />
             <strong>Products could not be loaded</strong>
-            <span>{productsError}</span>
-            <button type="button" className="secondary-btn" onClick={loadProducts}><RefreshCw size={15} /> Try again</button>
+            <span>{sourceError}</span>
+            <button type="button" className="secondary-btn" onClick={() => (archiveView ? loadArchivedProducts(requestQuery) : loadProducts(requestQuery))}><RefreshCw size={15} /> Try again</button>
           </div>
         )}
         {catalogState !== "loading" && catalogState !== "error" && (
@@ -249,15 +336,16 @@ export function InventoryPage({ isAdmin, openAddProduct, openProductDetail, item
             ) : (
               <div className="empty-state inventory-empty">
                 <Package size={26} />
-                <strong>{items.length ? "No products found" : "No products yet"}</strong>
-                <span>{items.length ? "Try another search, category, or stock status." : "The catalogue is empty."}</span>
+                <strong>{requestSearch || filter !== "All categories" || stockFilter !== "all" ? "No products found" : archiveView ? "No archived products" : "No products yet"}</strong>
+                <span>{requestSearch || filter !== "All categories" || stockFilter !== "all" ? "Try another search, category, or stock status." : archiveView ? "Products you archive will be kept here and can be restored." : "The catalogue is empty."}</span>
               </div>
             )}
 
-            <div className="table-footer">
-              <span>Showing <b>{visibleItems.length}</b> of <b>{items.length}</b> products{outOfStock.length > 0 ? ` · ${outOfStock.length} sold out` : ""}</span>
-              <span><span className="live-dot" /> Saved to the store server</span>
-            </div>
+            <PaginationControls
+              pagination={pagination}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => { setPage(1); setPageSize(size); }}
+            />
           </>
         )}
       </section>

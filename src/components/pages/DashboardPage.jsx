@@ -2,8 +2,8 @@ import React from "react";
 import { AlertTriangle, Boxes, ChevronRight, CircleDollarSign, ClipboardList, Droplets, Eye, Heart, Package, PackageX, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import { activityView, catalogView, movementProductLabel } from "../../lib/products";
 
-export function DashboardPage({ isAdmin, items, productsStatus, productsError, movementsStatus, movementsError, loadProducts, loadMovements, totalUnits, lowStockItems, restockItems, outOfStockCount, inventoryValue, money, stockStatus, goTo, myMovements, movementDelta, movementLabel }) {
-  const productsView = catalogView(productsStatus, items);
+export function DashboardPage({ isAdmin, productSummary, summaryStatus, summaryError, movementsStatus, movementsError, loadProductSummary, loadMovements, money, stockStatus, goTo, myMovements, movementDelta, movementLabel }) {
+  const productsView = catalogView(summaryStatus, productSummary.recentProducts);
   const movementsView = activityView(movementsStatus, myMovements);
   return (
         <>
@@ -22,8 +22,8 @@ export function DashboardPage({ isAdmin, items, productsStatus, productsError, m
           <div className="empty-state">
             <Package size={26} />
             <strong>The dashboard could not be loaded</strong>
-            <span>{productsError}</span>
-            <button type="button" className="secondary-btn" onClick={loadProducts}><RefreshCw size={15} /> Try again</button>
+            <span>{summaryError}</span>
+            <button type="button" className="secondary-btn" onClick={loadProductSummary}><RefreshCw size={15} /> Try again</button>
           </div>
         )}
         {productsView !== "loading" && productsView !== "error" && (
@@ -31,30 +31,30 @@ export function DashboardPage({ isAdmin, items, productsStatus, productsError, m
         <section className={`stats-grid ${isAdmin ? "cols-5" : "cols-3"}`}>
           <article className="stat-card">
             <div className="stat-label">Total products <span className="icon-box lavender"><Package size={18} /></span></div>
-            <div className="stat-value">{items.length}</div>
+            <div className="stat-value">{productSummary.productCount}</div>
             <div className="stat-foot">Unique beauty products</div>
           </article>
           <article className="stat-card">
             <div className="stat-label">Stock units <span className="icon-box pink"><Boxes size={18} /></span></div>
-            <div className="stat-value">{totalUnits}</div>
+            <div className="stat-value">{productSummary.totalUnits}</div>
             <div className="stat-foot">Pieces available in store</div>
           </article>
           <article className="stat-card">
             <div className="stat-label">Low stock <span className="icon-box peach"><AlertTriangle size={18} /></span></div>
-            <div className="stat-value">{lowStockItems.length}</div>
+            <div className="stat-value">{productSummary.lowStockCount}</div>
             <div className="stat-foot">Products need a restock</div>
           </article>
           {isAdmin && (
           <article className="stat-card">
             <div className="stat-label">Out of stock <span className="icon-box rose"><PackageX size={18} /></span></div>
-            <div className="stat-value">{outOfStockCount}</div>
+            <div className="stat-value">{productSummary.outOfStockCount}</div>
             <div className="stat-foot">None left on the shelf</div>
           </article>
           )}
           {isAdmin && (
           <article className="stat-card">
             <div className="stat-label">Inventory value <span className="icon-box lilac"><CircleDollarSign size={18} /></span></div>
-            <div className="stat-value money-value">{money(inventoryValue)}</div>
+            <div className="stat-value money-value">{money(productSummary.inventoryValue)}</div>
             <div className="stat-foot">Total value at selling price</div>
           </article>
           )}
@@ -68,9 +68,9 @@ export function DashboardPage({ isAdmin, items, productsStatus, productsError, m
                 <p>A quick look at your beauty shelf.</p>
               </div>
             </div>
-            {items.length ? (
+            {productSummary.recentProducts.length ? (
             <div className="list-stack">
-              {items.slice(0, 5).map((item, index) => (
+              {productSummary.recentProducts.map((item, index) => (
                 <div className="list-row" key={item.id}>
                   <div className={`mini-icon icon-${index % 4}`}>
                     {index % 4 === 0 ? <Heart size={17} /> : index % 4 === 1 ? <Droplets size={17} /> : index % 4 === 2 ? <Sparkles size={17} /> : <Eye size={17} />}
@@ -80,7 +80,7 @@ export function DashboardPage({ isAdmin, items, productsStatus, productsError, m
                     <span>{item.category} · {item.shade || "No shade"}</span>
                   </div>
                   <div className="row-price">{money(item.price)}</div>
-                  <span className={`stock-pill ${stockStatus(item.quantity).className}`}>{stockStatus(item.quantity).label}</span>
+                  <span className={`stock-pill ${stockStatus(item.quantity, item.reorderPoint).className}`}>{stockStatus(item.quantity, item.reorderPoint).label}</span>
                 </div>
               ))}
             </div>
@@ -95,12 +95,12 @@ export function DashboardPage({ isAdmin, items, productsStatus, productsError, m
                 <h3>Needs a little love</h3>
                 <p>Sold-out and low-stock shades, emptiest first.</p>
               </div>
-              <span className="alert-count">{restockItems.length}</span>
+              <span className="alert-count">{productSummary.restockCount}</span>
             </div>
 
-            {restockItems.length ? (
+            {productSummary.restockProducts.length ? (
               <div className="list-stack small-stack">
-                {restockItems.slice(0, 4).map((item) => (
+                {productSummary.restockProducts.map((item) => (
                   <div className="low-row" key={item.id}>
                     <div>
                       <strong>{item.name}</strong>

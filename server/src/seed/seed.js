@@ -8,7 +8,7 @@ import { ensureIndexes } from "../config/indexes.js";
 import { ADMIN_GUARD_ID, OPENING_STOCK_NOTE } from "../models/constants.js";
 import { AdminGuard, Product, StockMovement, User } from "../models/index.js";
 import { isStrongPassword, PASSWORD_RULES_MESSAGE } from "../validation/fieldRules.js";
-import { starterAccounts, starterProducts } from "./catalog.js";
+import { starterAccounts, starterDemoMovements, starterProducts } from "./catalog.js";
 
 mongoose.set("autoCreate", false);
 mongoose.set("autoIndex", false);
@@ -202,7 +202,7 @@ export async function buildSeedPlan() {
  * products appeared in the catalogue with no history behind their quantity, while
  * products created through the API always had an `Opening stock` movement.
  */
-function openingStockMovements(products, actorId) {
+export function openingStockMovements(products, actorId) {
   return products
     .filter((product) => product.quantity > 0)
     .map((product) => ({
@@ -215,7 +215,45 @@ function openingStockMovements(products, actorId) {
       quantityAfter: product.quantity,
       productName: product.name,
       sku: product.sku,
+      batchAllocations: product.batches.map((batch) => ({
+        batchCode: batch.batchCode,
+        expiryDate: batch.expiryDate,
+        quantity: batch.quantity,
+      })),
+      createdAt: new Date("2026-10-01T09:00:00.000Z"),
     }));
+}
+
+export function demoActivityMovements(products, actorsByRole) {
+  const productsBySku = new Map(products.map((product) => [product.sku, product]));
+  return starterDemoMovements.flatMap((movement) => {
+    const product = productsBySku.get(movement.sku);
+    if (!product) return [];
+    const userId = actorsByRole[movement.userRole]?._id ?? actorsByRole[movement.userRole];
+    if (!userId) {
+      throw new Error(`The starter ${movement.userRole} account is missing, so demo activity could not be recorded.`);
+    }
+
+    return [{
+      productId: product._id,
+      userId,
+      type: movement.type,
+      ...(movement.direction ? { direction: movement.direction } : {}),
+      quantity: movement.quantity,
+      quantityBefore: movement.quantityBefore,
+      quantityAfter: movement.quantityAfter,
+      productName: product.name,
+      sku: product.sku,
+      note: movement.note,
+      ...(movement.batchCode ? { batchCode: movement.batchCode } : {}),
+      ...(movement.expiryDate ? { expiryDate: movement.expiryDate } : {}),
+      batchAllocations: movement.batchAllocations.map((allocation) => ({
+        ...allocation,
+        expiryDate: new Date(`${allocation.expiryDate}T00:00:00.000Z`),
+      })),
+      createdAt: new Date(movement.createdAt),
+    }];
+  });
 }
 
 async function applySeedPlan(plan, config) {
@@ -245,14 +283,17 @@ async function applySeedPlan(plan, config) {
         insertedProducts = await Product.create(plan.productInserts, { session, ordered: true });
       }
       if (insertedProducts.length > 0) {
-        const adminStarter = starterAccounts.find((account) => account.role === "admin");
-        const actor = adminStarter
-          ? await User.findOne({ username: adminStarter.username }).session(session)
-          : null;
-        if (!actor) {
+        const actorsByRole = {};
+        for (const account of starterAccounts) {
+          actorsByRole[account.role] = await User.findOne({ username: account.username }).session(session);
+        }
+        if (insertedProducts.some((product) => product.quantity > 0) && !actorsByRole.admin) {
           throw new Error("The starter administrator account is missing, so opening stock could not be recorded.");
         }
-        const movements = openingStockMovements(insertedProducts, actor._id);
+        const movements = [
+          ...openingStockMovements(insertedProducts, actorsByRole.admin?._id),
+          ...demoActivityMovements(insertedProducts, actorsByRole),
+        ];
         if (movements.length > 0) {
           await StockMovement.create(movements, { session, ordered: true });
           insertedMovementCount = movements.length;
@@ -302,7 +343,7 @@ function printSummary(summary) {
   console.log(`Skipped users: ${summary.skippedUsers.join(", ") || "none"}`);
   console.log(`Inserted products: ${summary.insertedProducts.join(", ") || "none"}`);
   console.log(`Skipped products: ${summary.skippedProducts.join(", ") || "none"}`);
-  console.log(`Opening stock movements: ${summary.insertedMovements}`);
+  console.log(`Seed activity movements: ${summary.insertedMovements}`);
   console.log(`Admin guard: ${summary.insertedAdminGuard ? "inserted" : "already present"}`);
 }
 

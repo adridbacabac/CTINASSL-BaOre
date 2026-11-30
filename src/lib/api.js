@@ -1,4 +1,5 @@
 import { normalizeMovement, normalizeProduct } from "./products.js";
+import { categories, DEFAULT_PAGE_SIZE, PAGE_SIZES } from "./constants.js";
 
 const DEFAULT_API_BASE_URL = "http://127.0.0.1:5000";
 
@@ -168,17 +169,6 @@ async function singleProductRequest(path, options, dependencies) {
   return { ok: true, status: result.status, product };
 }
 
-export async function listProductsRequest(dependencies) {
-  const result = await requestJson("/api/products", {}, dependencies);
-  if (!result.ok) return failedApiRequest(result);
-  const raw = result.payload?.products;
-  const products = Array.isArray(raw) ? raw.map(normalizeProduct) : null;
-  if (!products || products.some((product) => !product)) {
-    return { ok: false, status: result.status, error: UNEXPECTED_RESPONSE };
-  }
-  return { ok: true, status: result.status, products };
-}
-
 export function createProductRequest(input, dependencies) {
   return singleProductRequest("/api/products", { method: "POST", body: input }, dependencies);
 }
@@ -187,29 +177,102 @@ export function updateProductRequest(id, changes, dependencies) {
   return singleProductRequest(productPath(id), { method: "PATCH", body: changes }, dependencies);
 }
 
-export async function deleteProductRequest(id, dependencies) {
-  const result = await requestJson(productPath(id), { method: "DELETE" }, dependencies);
-  if (!result.ok) return failedApiRequest(result);
-  return { ok: true, status: result.status };
+export function archiveProductRequest(id, dependencies) {
+  return singleProductRequest(`${productPath(id)}/archive`, { method: "POST" }, dependencies);
 }
 
-async function movementListRequest(path, dependencies) {
-  const result = await requestJson(path, {}, dependencies);
+export function restoreProductRequest(id, dependencies) {
+  return singleProductRequest(`${productPath(id)}/restore`, { method: "POST" }, dependencies);
+}
+
+function pagedPath(path, options = {}) {
+  const query = new URLSearchParams({ page: "1", pageSize: String(DEFAULT_PAGE_SIZE) });
+  for (const [key, value] of Object.entries(options)) {
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  }
+  const suffix = query.toString();
+  return suffix ? `${path}?${suffix}` : path;
+}
+
+function normalizePagination(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const { page, pageSize, totalItems, totalPages } = raw;
+  if (
+    !Number.isInteger(page) || page < 1
+    || !PAGE_SIZES.includes(pageSize)
+    || !Number.isInteger(totalItems) || totalItems < 0
+    || !Number.isInteger(totalPages) || totalPages < 0
+    || page > Math.max(totalPages, 1)
+  ) return null;
+  return { page, pageSize, totalItems, totalPages };
+}
+
+async function productListRequest(path, options, dependencies) {
+  const result = await requestJson(pagedPath(path, options), {}, dependencies);
+  if (!result.ok) return failedApiRequest(result);
+  const raw = result.payload?.products;
+  const products = Array.isArray(raw) ? raw.map(normalizeProduct) : null;
+  const pagination = normalizePagination(result.payload?.pagination);
+  if (!products || products.some((product) => !product) || !pagination || products.length > pagination.pageSize) {
+    return { ok: false, status: result.status, error: UNEXPECTED_RESPONSE };
+  }
+  return { ok: true, status: result.status, products, pagination };
+}
+
+export function listProductsRequest(options = {}, dependencies) {
+  return productListRequest("/api/products", options, dependencies);
+}
+
+export function listArchivedProductsRequest(options = {}, dependencies) {
+  return productListRequest("/api/products", { ...options, archived: "true" }, dependencies);
+}
+
+function normalizeProductSummary(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const countFields = ["productCount", "totalUnits", "lowStockCount", "outOfStockCount", "restockCount"];
+  if (countFields.some((key) => !Number.isInteger(raw[key]) || raw[key] < 0)) return null;
+  if (typeof raw.inventoryValue !== "number" || !Number.isFinite(raw.inventoryValue) || raw.inventoryValue < 0) return null;
+  const recentProducts = Array.isArray(raw.recentProducts) ? raw.recentProducts.map(normalizeProduct) : null;
+  const restockProducts = Array.isArray(raw.restockProducts) ? raw.restockProducts.map(normalizeProduct) : null;
+  const nextSkus = raw.nextSkus && typeof raw.nextSkus === "object" ? raw.nextSkus : null;
+  if (
+    !recentProducts || !restockProducts || !nextSkus
+    || recentProducts.some((product) => !product)
+    || restockProducts.some((product) => !product)
+    || recentProducts.length > 5
+    || restockProducts.length > 4
+    || categories.some((category) => typeof nextSkus[category] !== "string")
+    || raw.restockCount !== raw.lowStockCount + raw.outOfStockCount
+  ) return null;
+  return { ...raw, recentProducts, restockProducts, nextSkus };
+}
+
+export async function productSummaryRequest(dependencies) {
+  const result = await requestJson("/api/products/summary", {}, dependencies);
+  if (!result.ok) return failedApiRequest(result);
+  const summary = normalizeProductSummary(result.payload?.summary);
+  if (!summary) return { ok: false, status: result.status, error: UNEXPECTED_RESPONSE };
+  return { ok: true, status: result.status, summary };
+}
+
+async function movementListRequest(path, options, dependencies) {
+  const result = await requestJson(pagedPath(path, options), {}, dependencies);
   if (!result.ok) return failedApiRequest(result);
   const raw = result.payload?.movements;
   const movements = Array.isArray(raw) ? raw.map(normalizeMovement) : null;
-  if (!movements || movements.some((movement) => !movement)) {
+  const pagination = normalizePagination(result.payload?.pagination);
+  if (!movements || movements.some((movement) => !movement) || !pagination || movements.length > pagination.pageSize) {
     return { ok: false, status: result.status, error: UNEXPECTED_RESPONSE };
   }
-  return { ok: true, status: result.status, movements };
+  return { ok: true, status: result.status, movements, pagination };
 }
 
-export function listMovementsRequest(dependencies) {
-  return movementListRequest("/api/movements", dependencies);
+export function listMovementsRequest(options = {}, dependencies) {
+  return movementListRequest("/api/movements", options, dependencies);
 }
 
-export function listMyMovementsRequest(dependencies) {
-  return movementListRequest("/api/movements/mine", dependencies);
+export function listMyMovementsRequest(options = {}, dependencies) {
+  return movementListRequest("/api/movements/mine", options, dependencies);
 }
 
 export async function recordMovementRequest(input, dependencies) {

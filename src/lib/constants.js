@@ -1,16 +1,25 @@
 export const categories = ["Face", "Eyes", "Lips", "Cheeks", "Tools & Brushes", "Skincare"];
 export const PRODUCT_BRAND = "Ba'Oré";
+export const DEFAULT_REORDER_POINT = 5;
+export const DEFAULT_PAGE_SIZE = 25;
+export const PAGE_SIZES = [25, 50, 100];
+export const MIN_EXPIRY_YEAR = 2025;
+export const MAX_EXPIRY_YEAR = 2050;
+export const MIN_EXPIRY_DATE = `${MIN_EXPIRY_YEAR}-01-01`;
+export const MAX_EXPIRY_DATE = `${MAX_EXPIRY_YEAR}-12-31`;
 export const emptyProduct = {
   name: "",
   category: "Face",
   sku: "",
   quantity: "",
+  reorderPoint: String(DEFAULT_REORDER_POINT),
   price: "",
+  batchCode: "",
+  expiryDate: "",
   brand: PRODUCT_BRAND,
   shade: "",
 };
 export const emptyAccount = { name: "", email: "", username: "", password: "", role: "user" };
-export const LOW_STOCK = 5;
 
 /** Keep in sync with server/src/models/constants.js */
 export const MAX_PRODUCT_QUANTITY = 99_999;

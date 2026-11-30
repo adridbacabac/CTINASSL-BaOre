@@ -4,12 +4,15 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  archiveProductRequest,
   createProductRequest,
-  deleteProductRequest,
   listMovementsRequest,
+  listArchivedProductsRequest,
   listMyMovementsRequest,
   listProductsRequest,
   recordMovementRequest,
+  restoreProductRequest,
+  productSummaryRequest,
   updateProductRequest,
 } from "./api.js";
 import { visibleMovements } from "./accounts.js";
@@ -20,17 +23,15 @@ import {
   catalogView,
   createProductPayload,
   filterMovements,
-  inventorySortOptions,
   movementPayload,
   movementProductLabel,
-  movementProductOptions,
+  normalizeProduct,
   nextSkuForCategory,
   openingStockNeedsRefresh,
   partitionByAvailability,
   productsToCsv,
   removeProduct,
   shadesOfProduct,
-  sortInventory,
   sortProducts,
   updateProductPayload,
   upsertProduct,
@@ -70,6 +71,10 @@ function recorder(status, payload) {
   };
 }
 
+function paged(payload, pagination = { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 }) {
+  return { ...payload, pagination };
+}
+
 const lipstick = {
   id: "6740a1b2c3d4e5f678901234",
   name: "Velvet Matte Lipstick",
@@ -78,6 +83,7 @@ const lipstick = {
   brand: "Ba'Oré",
   shade: "Rosewood",
   quantity: 28,
+  reorderPoint: 5,
   price: 399,
   stockStatus: "in_stock",
   createdAt: "2026-11-21T00:00:00.000Z",
@@ -91,18 +97,45 @@ const form = {
   brand: "Ba'Oré",
   shade: "Clear",
   quantity: "12",
+  reorderPoint: "5",
   price: "549.50",
+  batchCode: " LOT-001 ",
+  expiryDate: "2027-10-31",
 };
 
 describe("product and movement API client", () => {
   test("loads the product envelope with credentials and keeps the public id", async () => {
-    const { calls, dependencies } = recorder(200, { products: [lipstick] });
-    const result = await listProductsRequest(dependencies);
+    const { calls, dependencies } = recorder(200, paged({ products: [lipstick] }));
+    const result = await listProductsRequest({}, dependencies);
     assert.equal(result.ok, true);
     assert.equal(result.products[0].id, lipstick.id);
-    assert.equal(calls[0].url, "http://127.0.0.1:5000/api/products");
+    assert.equal(result.products[0].reorderPoint, 5);
+    assert.equal(calls[0].url, "http://127.0.0.1:5000/api/products?page=1&pageSize=25");
+    assert.deepEqual(result.pagination, { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 });
     assert.equal(calls[0].credentials, "include");
     assert.equal(JSON.stringify(result).includes("_id"), false);
+  });
+
+  test("loads archived products and archives or restores without dropping product data", async () => {
+    const archivedProduct = { ...lipstick, isArchived: true, archivedAt: "2026-11-29T00:00:00.000Z" };
+    const archivedList = recorder(200, paged({ products: [archivedProduct] }));
+    const listed = await listArchivedProductsRequest({}, archivedList.dependencies);
+    assert.equal(listed.ok, true);
+    assert.equal(listed.products[0].isArchived, true);
+    assert.equal(archivedList.calls[0].url.endsWith("/api/products?page=1&pageSize=25&archived=true"), true);
+
+    const archiveCall = recorder(200, { product: archivedProduct });
+    const archived = await archiveProductRequest(lipstick.id, archiveCall.dependencies);
+    assert.equal(archived.ok, true);
+    assert.equal(archived.product.quantity, lipstick.quantity);
+    assert.equal(archiveCall.calls[0].method, "POST");
+    assert.equal(archiveCall.calls[0].url.endsWith(`/api/products/${lipstick.id}/archive`), true);
+
+    const restoreCall = recorder(200, { product: { ...lipstick, isArchived: false, archivedAt: null } });
+    const restored = await restoreProductRequest(lipstick.id, restoreCall.dependencies);
+    assert.equal(restored.ok, true);
+    assert.equal(restored.product.isArchived, false);
+    assert.equal(restoreCall.calls[0].url.endsWith(`/api/products/${lipstick.id}/restore`), true);
   });
 
   test("creates with an opening quantity and edits without quantity", async () => {
@@ -118,6 +151,9 @@ describe("product and movement API client", () => {
       shade: "Clear",
       price: 549.5,
       quantity: 12,
+      batchCode: "LOT-001",
+      expiryDate: "2027-10-31",
+      reorderPoint: 5,
     });
 
     const changes = updateProductPayload({ ...form, name: "Glow Serum", quantity: "999", price: "399" }, lipstick);
@@ -128,11 +164,10 @@ describe("product and movement API client", () => {
     assert.equal(update.calls[0].method, "PATCH");
     assert.equal(update.calls[0].url.endsWith(`/api/products/${lipstick.id}`), true);
     assert.equal(update.calls[0].body.includes("quantity"), false);
+    const emptyOpening = createProductPayload({ ...form, quantity: "0", batchCode: "", expiryDate: "" });
+    assert.equal(Object.hasOwn(emptyOpening, "batchCode"), false);
+    assert.equal(Object.hasOwn(emptyOpening, "expiryDate"), false);
 
-    const removed = recorder(200, { message: "Product deleted." });
-    const deleted = await deleteProductRequest(lipstick.id, removed.dependencies);
-    assert.equal(deleted.ok, true);
-    assert.equal(removed.calls[0].method, "DELETE");
   });
 
   test("surfaces duplicate SKU, insufficient stock, and session errors", async () => {
@@ -143,11 +178,11 @@ describe("product and movement API client", () => {
     assert.equal(short.error, "Product name must be 120 characters or fewer.");
     const missing = await updateProductRequest("gone", { name: "X" }, recorder(404, { error: "Product not found." }).dependencies);
     assert.equal(missing.status, 404);
-    const denied = await deleteProductRequest(lipstick.id, recorder(403, { error: "You do not have access to this action." }).dependencies);
+    const denied = await archiveProductRequest(lipstick.id, recorder(403, { error: "You do not have access to this action." }).dependencies);
     assert.equal(denied.status, 403);
-    const expired = await listProductsRequest(recorder(401, { error: "Authentication required." }).dependencies);
+    const expired = await listProductsRequest({}, recorder(401, { error: "Authentication required." }).dependencies);
     assert.equal(expired.status, 401);
-    const offline = await listProductsRequest({ env: {}, fetchImpl: async () => { throw new Error("offline"); } });
+    const offline = await listProductsRequest({}, { env: {}, fetchImpl: async () => { throw new Error("offline"); } });
     assert.equal(offline.status, 0);
   });
 
@@ -179,28 +214,60 @@ describe("product and movement API client", () => {
     });
     assert.equal(recorded.calls[0].credentials, "include");
 
-    const stockIn = movementPayload({ type: "stock_in", quantity: "3", note: "", direction: "out" }, lipstick.id);
-    assert.deepEqual(stockIn, { productId: lipstick.id, type: "stock_in", quantity: 3 });
+    const stockIn = movementPayload({ type: "stock_in", quantity: "3", note: "", direction: "out", batchCode: " LOT-1 ", expiryDate: "2027-01-31" }, lipstick.id);
+    assert.deepEqual(stockIn, {
+      productId: lipstick.id,
+      type: "stock_in",
+      quantity: 3,
+      batchCode: "LOT-1",
+      expiryDate: "2027-01-31",
+    });
     const adjustment = movementPayload({ type: "adjustment", quantity: "1", note: "", direction: "out" }, lipstick.id);
     assert.equal(adjustment.direction, "out");
 
     const insufficient = await recordMovementRequest({}, recorder(409, { error: "There is not enough stock for that movement." }).dependencies);
     assert.equal(insufficient.error, "There is not enough stock for that movement.");
 
-    const all = await listMovementsRequest(recorder(200, { movements: [movement] }).dependencies);
+    const all = await listMovementsRequest({}, recorder(200, paged({ movements: [movement] })).dependencies);
     assert.equal(all.movements[0].id, "m1");
-    const mine = recorder(200, { movements: [] });
-    const own = await listMyMovementsRequest(mine.dependencies);
+    const mine = recorder(200, paged({ movements: [] }, { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 }));
+    const own = await listMyMovementsRequest({}, mine.dependencies);
     assert.deepEqual(own.movements, []);
-    assert.equal(mine.calls[0].url.endsWith("/api/movements/mine"), true);
-    const forbidden = await listMovementsRequest(recorder(403, { error: "You do not have access to this action." }).dependencies);
+    assert.equal(mine.calls[0].url.endsWith("/api/movements/mine?page=1&pageSize=25"), true);
+    const forbidden = await listMovementsRequest({}, recorder(403, { error: "You do not have access to this action." }).dependencies);
     assert.equal(forbidden.status, 403);
+  });
+
+  test("normalizes store-wide dashboard summary separately from paged product data", async () => {
+    const summary = {
+      productCount: 1,
+      totalUnits: 28,
+      inventoryValue: 11172,
+      lowStockCount: 0,
+      outOfStockCount: 0,
+      restockCount: 0,
+      nextSkus: { Face: "FAC-001", Eyes: "EYE-001", Lips: "LIP-002", Cheeks: "CHK-001", "Tools & Brushes": "TAB-001", Skincare: "SKN-001" },
+      recentProducts: [lipstick],
+      restockProducts: [],
+    };
+    const { calls, dependencies } = recorder(200, { summary });
+    const result = await productSummaryRequest(dependencies);
+    assert.equal(result.ok, true);
+    assert.equal(result.summary.productCount, 1);
+    assert.equal(result.summary.nextSkus.Lips, "LIP-002");
+    assert.equal(calls[0].url.endsWith("/api/products/summary"), true);
   });
 });
 
 describe("inventory form and state rules", () => {
   test("validates product fields the way the API does", () => {
     assert.equal(productFormError(form, "create"), "");
+    assert.match(productFormError({ ...form, batchCode: "" }, "create"), /Batch \/ lot code is required/);
+    assert.match(productFormError({ ...form, expiryDate: "2051-01-01" }, "create"), /between 2025 and 2050/);
+    assert.equal(productFormError({ ...form, quantity: "0", batchCode: "", expiryDate: "" }, "create"), "");
+    assert.match(productFormError({ ...form, reorderPoint: "" }, "create"), /Reorder point must be a whole number/);
+    assert.match(productFormError({ ...form, reorderPoint: "1.5" }, "create"), /Reorder point must be a whole number/);
+    assert.match(productFormError({ ...form, reorderPoint: "100000" }, "create"), /Reorder point must be a whole number/);
     assert.match(productFormError({ ...form, name: "." }, "create"), /3 letters/);
     assert.match(productFormError({ ...form, name: "Ab" }, "create"), /3 letters/);
     assert.match(productFormError({ ...form, name: "n".repeat(121) }, "create"), /120 characters|3 letters/);
@@ -223,12 +290,37 @@ describe("inventory form and state rules", () => {
   });
 
   test("keeps edit payloads free of quantity and refreshes quantity only from a movement", () => {
-    const edited = updateProductPayload({ ...form, name: lipstick.name, category: lipstick.category, sku: lipstick.sku, brand: lipstick.brand, shade: lipstick.shade, price: String(lipstick.price), quantity: "1" }, lipstick);
+    const editForm = { ...form, name: lipstick.name, category: lipstick.category, sku: lipstick.sku, brand: lipstick.brand, shade: lipstick.shade, reorderPoint: "5", price: String(lipstick.price), quantity: "1" };
+    const edited = updateProductPayload(editForm, lipstick);
     assert.equal(edited, null);
+    const changedReorderPoint = updateProductPayload({ ...editForm, reorderPoint: "25" }, lipstick);
+    assert.deepEqual(changedReorderPoint, { reorderPoint: 25 });
     const next = applyMovement([lipstick], { productId: lipstick.id, quantityAfter: 26 });
     assert.equal(next[0].quantity, 26);
     assert.equal(next[0].id, lipstick.id);
     assert.deepEqual(removeProduct(next, lipstick.id), []);
+    const tracked = applyMovement(
+      [{ ...lipstick, batches: [{ batchCode: "LOT-1", expiryDate: "2027-01-31", quantity: 3 }] }],
+      {
+        productId: lipstick.id,
+        type: "sale",
+        quantity: 2,
+        quantityAfter: 26,
+        batchAllocations: [{ batchCode: "LOT-1", expiryDate: "2027-01-31", quantity: 2 }],
+      },
+    );
+    assert.deepEqual(tracked[0].batches, [{ batchCode: "LOT-1", expiryDate: "2027-01-31", quantity: 1 }]);
+    const restocked = applyMovement(
+      [lipstick],
+      {
+        productId: lipstick.id,
+        type: "restock",
+        quantity: 3,
+        quantityAfter: 31,
+        batchAllocations: [{ batchCode: "LOT-2", expiryDate: "2027-04-30", quantity: 3 }],
+      },
+    );
+    assert.deepEqual(restocked[0].batches, [{ batchCode: "LOT-2", expiryDate: "2027-04-30", quantity: 3 }]);
     const added = upsertProduct([], { ...lipstick, createdAt: "2026-11-21T02:00:00.000Z" });
     const older = upsertProduct(added, { ...lipstick, id: "older", createdAt: "2026-11-20T00:00:00.000Z" });
     assert.deepEqual(sortProducts(older).map((product) => product.id), [lipstick.id, "older"]);
@@ -241,6 +333,10 @@ describe("inventory form and state rules", () => {
     assert.equal(movementFormError({ type: "stock_out", quantity: "2", note: "", direction: "out" }, employeeMovementTypes), "");
     assert.equal(movementFormError({ type: "stock_out", quantity: "0", note: "", direction: "out" }, employeeMovementTypes), "Enter a whole number of units of 1 or more.");
     assert.match(movementFormError({ type: "stock_out", quantity: "100000", note: "", direction: "out" }, employeeMovementTypes), /at most/);
+    assert.equal(movementFormError({ type: "stock_in", quantity: "2", batchCode: "", expiryDate: "", note: "" }, employeeMovementTypes), "Batch / lot code is required for stock-in.");
+    assert.match(movementFormError({ type: "stock_in", quantity: "2", batchCode: "LOT-1", expiryDate: "2027-02-30", note: "" }, employeeMovementTypes), /valid expiry date/);
+    assert.match(movementFormError({ type: "stock_in", quantity: "2", batchCode: "LOT-1", expiryDate: "2051-01-01", note: "" }, employeeMovementTypes), /between 2025 and 2050/);
+    assert.equal(movementFormError({ type: "stock_in", quantity: "2", batchCode: "LOT-1", expiryDate: "2027-02-28", note: "" }, employeeMovementTypes), "");
     assert.match(movementFormError({ type: "stock_out", quantity: "1", note: "n".repeat(501), direction: "out" }, employeeMovementTypes), /Note must be/);
     assert.equal(movementFormError({ type: "adjustment", quantity: "1", note: "", direction: "sideways" }, adminMovementTypes), "Direction must be in or out for an adjustment.");
     assert.equal(catalogView("loading", []), "loading");
@@ -276,7 +372,7 @@ describe("inventory form and state rules", () => {
     assert.equal(appState.includes("localStorage.getItem"), false);
     assert.equal(appState.includes("Date.now()"), false);
     assert.equal(appState.includes("openingStockNeedsRefresh"), true);
-    assert.equal(appState.includes("catalogueTotals"), true);
+    assert.equal(appState.includes("productSummary"), true);
     const api = readFileSync(join(srcDir, "lib", "api.js"), "utf8");
     assert.equal(api.includes("localStorage"), false);
     assert.equal(api.includes("sessionStorage"), false);
@@ -286,9 +382,9 @@ describe("inventory form and state rules", () => {
     assert.equal(activity.includes("movementProductLabel"), true);
     assert.equal(activity.includes("product?.name"), false);
     assert.equal(dashboard.includes("product?.name"), false);
-    assert.equal(dashboard.includes("lowStockItems.length"), true);
+    assert.equal(dashboard.includes("productSummary.lowStockCount"), true);
     assert.equal(dashboard.includes("isAdmin ? lowStockCount"), false);
-    assert.equal(appState.includes("lowStockProducts"), true);
+    assert.equal(appState.includes("lowStockProducts"), false);
     assert.equal(appState.includes("quantity) <= LOW_STOCK"), false);
     const inventory = readFileSync(join(srcDir, "components", "pages", "InventoryPage.jsx"), "utf8");
     for (const summary of ["Products listed", "Total units", "Low stock alerts", "Inventory value"]) {
@@ -356,6 +452,11 @@ describe("inventory form and state rules", () => {
     assert.equal(catalogueTotals(afterMovement).inventoryValue, 26 * 399);
     const repriced = upsertProduct(afterMovement, { ...afterMovement[0], price: 10 });
     assert.equal(catalogueTotals(repriced).inventoryValue, 260);
+    const withArchived = catalogueTotals([...shelf, { ...lipstick, id: "archived", isArchived: true, quantity: 500, price: 500 }]);
+    assert.equal(withArchived.productCount, 4);
+    assert.equal(withArchived.totalUnits, shelf.reduce((total, product) => total + product.quantity, 0));
+    assert.equal(withArchived.lowStock, 2);
+    assert.equal(lowStockProducts([...shelf, { ...low, id: "archived-low", isArchived: true }]).length, 2);
 
     const employee = { id: "employee-id", username: "employee", role: "user" };
     const other = { ...movement, id: "m2", userId: "admin-id", productName: "Other shelf name" };
@@ -416,12 +517,21 @@ describe("shade and shelf helpers", () => {
   });
 });
 
+describe("reorder point API compatibility", () => {
+  test("defaults missing legacy values and rejects invalid configured values", () => {
+    assert.equal(normalizeProduct({ ...lipstick, reorderPoint: undefined }).reorderPoint, 5);
+    assert.equal(normalizeProduct({ ...lipstick, reorderPoint: 10 }).reorderPoint, 10);
+    assert.equal(normalizeProduct({ ...lipstick, reorderPoint: -1 }), null);
+    assert.equal(normalizeProduct({ ...lipstick, reorderPoint: 1.5 }), null);
+  });
+});
+
 describe("export and activity search", () => {
   test("exports a CSV with a header and escaped cells", () => {
     const csv = productsToCsv([{ ...lipstick, name: 'Velvet, "Matte"' }]);
     const [header, row] = csv.split("\r\n");
-    assert.equal(header, "SKU,Product,Category,Shade,Brand,Price (PHP),Quantity,Stock status");
-    assert.equal(row, 'LIP-001,"Velvet, ""Matte""",Lips,Rosewood,Ba\'Oré,399.00,28,In stock');
+    assert.equal(header, "SKU,Product,Category,Shade,Brand,Price (PHP),Quantity,Reorder point,Stock status");
+    assert.equal(row, 'LIP-001,"Velvet, ""Matte""",Lips,Rosewood,Ba\'Oré,399.00,28,5,In stock');
   });
 
   test("labels the stock state in the export", () => {
@@ -429,51 +539,30 @@ describe("export and activity search", () => {
     assert.deepEqual(rows.map((row) => row.split(",").at(-1)), ["Out of stock", "Low stock", "In stock"]);
   });
 
-  test("sorts the shelf by stock and price without mutating the source", () => {
-    const shelf = [
-      { ...lipstick, id: "high", name: "Zeta", quantity: 40, price: 100 },
-      { ...lipstick, id: "low", name: "Alpha", quantity: 2, price: 900 },
-      { ...lipstick, id: "mid", name: "Beta", quantity: 10, price: 500 },
-    ];
-    assert.deepEqual(sortInventory(shelf, "stock_low").map((product) => product.id), ["low", "mid", "high"]);
-    assert.deepEqual(sortInventory(shelf, "stock_high").map((product) => product.id), ["high", "mid", "low"]);
-    assert.deepEqual(sortInventory(shelf, "price_low").map((product) => product.id), ["high", "mid", "low"]);
-    assert.deepEqual(sortInventory(shelf, "price_high").map((product) => product.id), ["low", "mid", "high"]);
-    assert.deepEqual(sortInventory(shelf, "name").map((product) => product.id), ["low", "mid", "high"]);
-    assert.deepEqual(sortInventory(shelf).map((product) => product.id), sortProducts(shelf).map((product) => product.id));
-    assert.deepEqual(shelf.map((product) => product.id), ["high", "low", "mid"]);
-    assert.ok(inventorySortOptions.some((option) => option.id === "stock_low"));
+  test("uses each SKU's reorder point for status and exported rows", () => {
+    const below = { ...lipstick, quantity: 15, reorderPoint: 20 };
+    const above = { ...lipstick, id: "sku-two", quantity: 15, reorderPoint: 10 };
+    assert.equal(stockStatus(below.quantity, below.reorderPoint).label, "Low stock");
+    assert.equal(stockStatus(above.quantity, above.reorderPoint).label, "In stock");
+    assert.deepEqual(lowStockProducts([below, above]).map((product) => product.id), [lipstick.id]);
+    assert.equal(productsToCsv([below]).split("\r\n")[1].split(",").at(-2), "20");
   });
 
   test("searches the activity log by product, SKU, type, or note", () => {
     const log = [
-      { productId: "p1", productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale", note: "Counter sale" },
-      { productId: "p2", productName: "Lash Muse Mascara", sku: "EYE-004", type: "restock", note: "New shipment" },
+      { productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale", note: "Counter sale" },
+      { productName: "Lash Muse Mascara", sku: "EYE-004", type: "restock", note: "New shipment" },
     ];
     assert.deepEqual(filterMovements(log, "velvet").map((movement) => movement.sku), ["LIP-001"]);
     assert.deepEqual(filterMovements(log, "eye-004").map((movement) => movement.sku), ["EYE-004"]);
     assert.deepEqual(filterMovements(log, "restock").map((movement) => movement.sku), ["EYE-004"]);
     assert.deepEqual(filterMovements(log, "shipment").map((movement) => movement.sku), ["EYE-004"]);
-    assert.deepEqual(filterMovements(log, "", "p2").map((movement) => movement.sku), ["EYE-004"]);
   });
 
   test("keeps the whole log when the search box is empty", () => {
-    const log = [{ productId: "p1", productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale" }];
+    const log = [{ productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale" }];
     assert.equal(filterMovements(log, "").length, 1);
     assert.equal(filterMovements(log, "   ").length, 1);
     assert.equal(filterMovements(log, undefined).length, 1);
-    assert.equal(filterMovements(log, "", "all").length, 1);
-  });
-
-  test("builds the activity product filter from movement snapshots", () => {
-    const log = [
-      { productId: "p2", productName: "Lash Muse Mascara", sku: "EYE-004", type: "restock" },
-      { productId: "p1", productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale" },
-      { productId: "p1", productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale" },
-    ];
-    const options = movementProductOptions(log);
-    assert.deepEqual(options.map((option) => option.id), ["p2", "p1"]);
-    assert.equal(options[0].label, "Lash Muse Mascara · EYE-004");
-    assert.deepEqual(filterMovements(log, "", "p1").map((movement) => movement.sku), ["LIP-001", "LIP-001"]);
   });
 });
