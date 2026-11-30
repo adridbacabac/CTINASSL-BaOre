@@ -1,6 +1,6 @@
 import React from "react";
 import { ClipboardList, Download, Package, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
-import { catalogView, partitionByAvailability, productsToCsv } from "../../lib/products";
+import { catalogView, inventorySortOptions, partitionByAvailability, productsToCsv, sortInventory } from "../../lib/products";
 import cloudNineBlushImage from "../../Product Images/Cloud Nine Blush.png";
 import dewyGlowFoundationImage from "../../Product Images/Dewy Glow Foundation.png";
 import lashMuseMascaraImage from "../../Product Images/Lash Muse Mascara.png";
@@ -132,7 +132,11 @@ function ProductCard({ item, index, isAdmin, money, stockStatus, soldOut, produc
 
 export function InventoryPage({ isAdmin, openAddProduct, openProductDetail, items, productsStatus, productsError, productPending, movementPending, loadProducts, money, filteredItems, search, setSearch, filter, setFilter, categories, stockStatus, openMovement, openEditProduct, deleteProduct }) {
   const [stockFilter, setStockFilter] = React.useState("all");
-  const visibleItems = filteredItems.filter((item) => stockFilter === "all" || stockStatus(item.quantity).className === stockFilter);
+  const [sortBy, setSortBy] = React.useState("newest");
+  const visibleItems = sortInventory(
+    filteredItems.filter((item) => stockFilter === "all" || stockStatus(item.quantity).className === stockFilter),
+    sortBy,
+  );
   const catalogState = catalogView(productsStatus, items);
   const { available, outOfStock } = partitionByAvailability(visibleItems);
 
@@ -197,6 +201,12 @@ export function InventoryPage({ isAdmin, openAddProduct, openProductDetail, item
               <option value="ok">In stock</option>
               <option value="low">Low stock</option>
               <option value="out">Out of stock</option>
+            </select>
+          </label>
+          <label className="inventory-filter">
+            <span>Sort by</span>
+            <select aria-label="Sort products" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+              {inventorySortOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
             </select>
           </label>
         </div>

@@ -1,13 +1,15 @@
 import React from "react";
 import { History, RefreshCw, Search, Sparkles } from "lucide-react";
 import { movementStaff } from "../../lib/accounts";
-import { activityView, filterMovements, movementProductLabel } from "../../lib/products";
+import { activityView, filterMovements, movementProductLabel, movementProductOptions } from "../../lib/products";
 
 export function ActivityPage({ movements, movementsStatus, movementsError, loadMovements, accounts, currentUser, movementDelta, movementLabel }) {
   const [search, setSearch] = React.useState("");
-  const visibleMovements = filterMovements(movements, search);
+  const [productFilter, setProductFilter] = React.useState("all");
+  const productOptions = React.useMemo(() => movementProductOptions(movements), [movements]);
+  const visibleMovements = filterMovements(movements, search, productFilter);
   const view = activityView(movementsStatus, visibleMovements);
-  const searching = search.trim().length > 0;
+  const filtering = search.trim().length > 0 || productFilter !== "all";
 
   return (
           <section className="content-card inventory-card page-block">
@@ -19,12 +21,12 @@ export function ActivityPage({ movements, movementsStatus, movementsError, loadM
               </div>
               {(view === "ready" || view === "empty") && (
                 <span className="pill-chip">
-                  {searching ? `${visibleMovements.length} of ${movements.length}` : movements.length} records
+                  {filtering ? `${visibleMovements.length} of ${movements.length}` : movements.length} records
                 </span>
               )}
             </div>
 
-            <div className="toolbar">
+            <div className="toolbar inventory-toolbar">
               <label className="search-box">
                 <Search size={16} />
                 <input
@@ -33,6 +35,13 @@ export function ActivityPage({ movements, movementsStatus, movementsError, loadM
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search product, SKU, type, or note..."
                 />
+              </label>
+              <label className="inventory-filter">
+                <span>Product</span>
+                <select aria-label="Filter by product" value={productFilter} onChange={(e) => setProductFilter(e.target.value)}>
+                  <option value="all">All products</option>
+                  {productOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                </select>
               </label>
             </div>
 
@@ -91,8 +100,8 @@ export function ActivityPage({ movements, movementsStatus, movementsError, loadM
             ) : (
               <div className="empty-state">
                 <History size={26} />
-                <strong>{movements.length ? "No movements match your search" : "No stock movements yet"}</strong>
-                <span>{movements.length ? "Try a product name, SKU, movement type, or note." : "Sales, restocks, and adjustments will be listed here."}</span>
+                <strong>{movements.length ? "No movements match your filters" : "No stock movements yet"}</strong>
+                <span>{movements.length ? "Try another product, search term, or movement type." : "Sales, restocks, and adjustments will be listed here."}</span>
               </div>
             )}
           </section>

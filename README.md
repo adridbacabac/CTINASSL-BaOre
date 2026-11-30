@@ -21,13 +21,13 @@
 - Dashboard metrics, low-stock alerts, and inventory value (Admin)
 - Product catalogue with search, category, and stock-status filters, plus sorting by newest, name, stock level, or price
 - CSV export of whatever the inventory screen is currently showing (filtered and sorted)
-- Per-shade **stock history** inside the product details panel: date, movement type, delta, before → after, and note
+- Searchable, product-filterable **activity log**: per-product stock history with date, movement type, delta, before → after, and note
 - Product create, edit, and delete (Admin)
 - Shade families: one record per shade/SKU, so every shade gets its own card; clicking a card opens a details panel listing every shade of that product with its own stock, and **Add shade** prefills the family name, category, price, and next free SKU (Admin)
 - Sold-out shelf: out-of-stock products stay visible below the grid, dimmed but still actionable, so a restock is never one click further away
 - Restock list on the dashboard counts sold-out and low-stock shades together, emptiest first
 - Stock in / stock out and Admin movement types (restock, sale, adjustment, return)
-- Activity history with product name and SKU snapshots
+- Activity history with product name and SKU snapshots, searchable and filterable by product
 - Team account management (Admin): create, edit, reset password, delete
 - Stock bands: Out of stock (`0`), Low stock (`1–5`), In stock (`>5`)
 - Inventory limits: quantity **0–99,999**, price **₱0–₱10,000.00**, SKU `PREFIX-123` matched to category, brand locked to Ba'Oré, movement note ≤ **500** characters
@@ -100,6 +100,7 @@ API health check: `http://127.0.0.1:5000/api/health`
 | File | Contents |
 |---|---|
 | [SETUP.md](SETUP.md) | Local install, MongoDB `rs0`, env, seed, run |
+| [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | ERD, collections, cardinality, and index reference |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Product and architecture decisions |
 | [docs/backend/AUTH.md](docs/backend/AUTH.md) | Auth API |
 | [docs/backend/PRODUCTS.md](docs/backend/PRODUCTS.md) | Products API |

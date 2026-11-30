@@ -78,19 +78,76 @@ export function sortProducts(products) {
   return [...products].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
 }
 
+export const inventorySortOptions = [
+  { id: "newest", label: "Newest first" },
+  { id: "name", label: "Name A–Z" },
+  { id: "stock_low", label: "Stock: low to high" },
+  { id: "stock_high", label: "Stock: high to low" },
+  { id: "price_low", label: "Price: low to high" },
+  { id: "price_high", label: "Price: high to low" },
+];
+
+function compareProductNames(a, b) {
+  return String(a.name ?? "").localeCompare(String(b.name ?? "")) || String(a.id).localeCompare(String(b.id));
+}
+
+/**
+ * Orders the currently filtered shelf. Out-of-stock products still sit below the
+ * available grid because the page partitions them after this sort.
+ */
+export function sortInventory(products, sortId = "newest") {
+  const sorted = [...products];
+  switch (sortId) {
+    case "name":
+      return sorted.sort(compareProductNames);
+    case "stock_low":
+      return sorted.sort((a, b) => Number(a.quantity) - Number(b.quantity) || compareProductNames(a, b));
+    case "stock_high":
+      return sorted.sort((a, b) => Number(b.quantity) - Number(a.quantity) || compareProductNames(a, b));
+    case "price_low":
+      return sorted.sort((a, b) => Number(a.price) - Number(b.price) || compareProductNames(a, b));
+    case "price_high":
+      return sorted.sort((a, b) => Number(b.price) - Number(a.price) || compareProductNames(a, b));
+    default:
+      return sortProducts(sorted);
+  }
+}
+
+/**
+ * Builds the Activity product picker from the movement snapshots. Using the
+ * snapshot keeps renamed or deleted products selectable by the name they had
+ * when the movement was recorded.
+ */
+export function movementProductOptions(movements) {
+  const byId = new Map();
+  for (const movement of movements) {
+    if (!movement?.productId || byId.has(movement.productId)) continue;
+    const product = movementProductLabel(movement);
+    byId.set(movement.productId, {
+      id: movement.productId,
+      name: product.name,
+      sku: product.sku,
+      label: [product.name, product.sku].filter(Boolean).join(" · "),
+    });
+  }
+  return [...byId.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+
 /**
  * Filters the activity log by product, SKU, movement type, or note.
  *
  * Movements keep a product-name and SKU snapshot, so a renamed or deleted product
  * can still be found by the name it had when the movement was recorded.
  */
-export function filterMovements(movements, query) {
+export function filterMovements(movements, query, productId = "all") {
   const needle = String(query ?? "").trim().toLowerCase();
-  if (!needle) return movements;
-  return movements.filter((movement) => (
-    [movement.productName, movement.sku, movement.note, movementLabel(movement.type)]
-      .some((field) => String(field ?? "").toLowerCase().includes(needle))
-  ));
+  const selectedProduct = productId && productId !== "all" ? productId : null;
+  return movements.filter((movement) => {
+    if (selectedProduct && movement.productId !== selectedProduct) return false;
+    if (!needle) return true;
+    return [movement.productName, movement.sku, movement.note, movementLabel(movement.type)]
+      .some((field) => String(field ?? "").toLowerCase().includes(needle));
+  });
 }
 
 const CSV_COLUMNS = ["SKU", "Product", "Category", "Shade", "Brand", "Price (PHP)", "Quantity", "Stock status"];

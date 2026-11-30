@@ -20,14 +20,17 @@ import {
   catalogView,
   createProductPayload,
   filterMovements,
+  inventorySortOptions,
   movementPayload,
   movementProductLabel,
+  movementProductOptions,
   nextSkuForCategory,
   openingStockNeedsRefresh,
   partitionByAvailability,
   productsToCsv,
   removeProduct,
   shadesOfProduct,
+  sortInventory,
   sortProducts,
   updateProductPayload,
   upsertProduct,
@@ -426,21 +429,51 @@ describe("export and activity search", () => {
     assert.deepEqual(rows.map((row) => row.split(",").at(-1)), ["Out of stock", "Low stock", "In stock"]);
   });
 
+  test("sorts the shelf by stock and price without mutating the source", () => {
+    const shelf = [
+      { ...lipstick, id: "high", name: "Zeta", quantity: 40, price: 100 },
+      { ...lipstick, id: "low", name: "Alpha", quantity: 2, price: 900 },
+      { ...lipstick, id: "mid", name: "Beta", quantity: 10, price: 500 },
+    ];
+    assert.deepEqual(sortInventory(shelf, "stock_low").map((product) => product.id), ["low", "mid", "high"]);
+    assert.deepEqual(sortInventory(shelf, "stock_high").map((product) => product.id), ["high", "mid", "low"]);
+    assert.deepEqual(sortInventory(shelf, "price_low").map((product) => product.id), ["high", "mid", "low"]);
+    assert.deepEqual(sortInventory(shelf, "price_high").map((product) => product.id), ["low", "mid", "high"]);
+    assert.deepEqual(sortInventory(shelf, "name").map((product) => product.id), ["low", "mid", "high"]);
+    assert.deepEqual(sortInventory(shelf).map((product) => product.id), sortProducts(shelf).map((product) => product.id));
+    assert.deepEqual(shelf.map((product) => product.id), ["high", "low", "mid"]);
+    assert.ok(inventorySortOptions.some((option) => option.id === "stock_low"));
+  });
+
   test("searches the activity log by product, SKU, type, or note", () => {
     const log = [
-      { productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale", note: "Counter sale" },
-      { productName: "Lash Muse Mascara", sku: "EYE-004", type: "restock", note: "New shipment" },
+      { productId: "p1", productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale", note: "Counter sale" },
+      { productId: "p2", productName: "Lash Muse Mascara", sku: "EYE-004", type: "restock", note: "New shipment" },
     ];
     assert.deepEqual(filterMovements(log, "velvet").map((movement) => movement.sku), ["LIP-001"]);
     assert.deepEqual(filterMovements(log, "eye-004").map((movement) => movement.sku), ["EYE-004"]);
     assert.deepEqual(filterMovements(log, "restock").map((movement) => movement.sku), ["EYE-004"]);
     assert.deepEqual(filterMovements(log, "shipment").map((movement) => movement.sku), ["EYE-004"]);
+    assert.deepEqual(filterMovements(log, "", "p2").map((movement) => movement.sku), ["EYE-004"]);
   });
 
   test("keeps the whole log when the search box is empty", () => {
-    const log = [{ productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale" }];
+    const log = [{ productId: "p1", productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale" }];
     assert.equal(filterMovements(log, "").length, 1);
     assert.equal(filterMovements(log, "   ").length, 1);
     assert.equal(filterMovements(log, undefined).length, 1);
+    assert.equal(filterMovements(log, "", "all").length, 1);
+  });
+
+  test("builds the activity product filter from movement snapshots", () => {
+    const log = [
+      { productId: "p2", productName: "Lash Muse Mascara", sku: "EYE-004", type: "restock" },
+      { productId: "p1", productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale" },
+      { productId: "p1", productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale" },
+    ];
+    const options = movementProductOptions(log);
+    assert.deepEqual(options.map((option) => option.id), ["p2", "p1"]);
+    assert.equal(options[0].label, "Lash Muse Mascara · EYE-004");
+    assert.deepEqual(filterMovements(log, "", "p1").map((movement) => movement.sku), ["LIP-001", "LIP-001"]);
   });
 });
