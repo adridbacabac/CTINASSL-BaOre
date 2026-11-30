@@ -20,6 +20,7 @@ import {
   passwordProblem,
   USERNAME_MESSAGE,
 } from "../validation/fieldRules.js";
+import { recordAuditById } from "../services/audit.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -78,6 +79,13 @@ export function createUsersController(env) {
     async create(req, res) {
       const input = parseBody(createSchema, req.body);
       const user = await createAccount(input, { actorId: req.user.id, bcryptCost: env.bcryptCost });
+      await recordAuditById(req.user.id, {
+        action: "account_created",
+        entityType: "account",
+        entityId: user.id,
+        summary: `Created account ${user.name} (${user.username}).`,
+        after: { name: user.name, username: user.username, email: user.email, role: user.role },
+      });
       res.status(201).json({ user });
     },
 
@@ -85,6 +93,13 @@ export function createUsersController(env) {
       const id = accountId(req);
       const changes = parseBody(updateSchema, req.body);
       const user = await updateAccount(id, changes, { actorId: req.user.id });
+      await recordAuditById(req.user.id, {
+        action: "account_updated",
+        entityType: "account",
+        entityId: id,
+        summary: `Updated account ${user.name} (${user.username}).`,
+        after: changes,
+      });
       res.json({ user });
     },
 
@@ -98,12 +113,27 @@ export function createUsersController(env) {
       if (id === req.user.id) {
         res.cookie(AUTH_COOKIE_NAME, signAuthToken(user._id, env, sessionVersionOf(user)), authCookieOptions(env));
       }
+      await recordAuditById(req.user.id, {
+        action: "account_password_reset",
+        entityType: "account",
+        entityId: id,
+        summary: `Reset password for ${accountProfile(user).name}.`,
+        after: { passwordChanged: true, otherSessionsRevoked: true },
+      });
       res.json({ user: accountProfile(user), message: "Password updated. Other sessions for this account were signed out." });
     },
 
     async remove(req, res) {
       const id = accountId(req);
       await deleteAccount(id, { actorId: req.user.id });
+      await recordAuditById(req.user.id, {
+        action: "account_deleted",
+        entityType: "account",
+        entityId: id,
+        summary: `Deleted account ${id}.`,
+        before: { accountId: id },
+        after: { deleted: true },
+      });
       res.json({ message: "Account deleted." });
     },
   };

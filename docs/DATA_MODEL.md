@@ -52,6 +52,20 @@ erDiagram
         datetime createdAt
     }
 
+    AUDIT_ENTRY {
+        ObjectId _id PK
+        ObjectId actorId FK
+        string actorName
+        string actorRole
+        string action
+        string entityType
+        Mixed entityId
+        string summary
+        Mixed before
+        Mixed after
+        datetime createdAt
+    }
+
     ADMIN_GUARD {
         string _id PK
         int revision

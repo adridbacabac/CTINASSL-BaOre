@@ -3,3 +3,4 @@ export { AdminGuard } from "./AdminGuard.js";
 export { Product, deriveStockStatus } from "./Product.js";
 export { StockMovement } from "./StockMovement.js";
 export { User } from "./User.js";
+export { AuditEntry } from "./AuditEntry.js";

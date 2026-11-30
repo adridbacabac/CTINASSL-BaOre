@@ -327,7 +327,20 @@ function InventoryRoute() {
 }
 
 function ActivityRoute() {
-  const { movements, movementsStatus, movementsError, movementsPagination, loadMovements, accounts, currentUser } = useAppState();
+  const {
+    movements,
+    movementsStatus,
+    movementsError,
+    movementsPagination,
+    loadMovements,
+    accounts,
+    currentUser,
+    auditEntries,
+    auditStatus,
+    auditError,
+    auditPagination,
+    loadAudit,
+  } = useAppState();
 
   return (
     <ActivityPage
@@ -340,6 +353,11 @@ function ActivityRoute() {
       currentUser={currentUser}
       movementDelta={movementDelta}
       movementLabel={movementLabel}
+      auditEntries={auditEntries}
+      auditStatus={auditStatus}
+      auditError={auditError}
+      auditPagination={auditPagination}
+      loadAudit={loadAudit}
     />
   );
 }

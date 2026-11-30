@@ -283,6 +283,21 @@ export async function recordMovementRequest(input, dependencies) {
   return { ok: true, status: result.status, movement };
 }
 
+export async function listAuditRequest(options = {}, dependencies) {
+  const params = new URLSearchParams();
+  if (options.page) params.set("page", String(options.page));
+  if (options.pageSize) params.set("pageSize", String(options.pageSize));
+  if (options.entityType) params.set("entityType", options.entityType);
+  if (options.search) params.set("search", options.search);
+  const query = params.toString();
+  const result = await requestJson(`/api/audit${query ? `?${query}` : ""}`, {}, dependencies);
+  if (!result.ok) return failedApiRequest(result);
+  const entries = Array.isArray(result.payload?.entries) ? result.payload.entries : null;
+  const pagination = normalizePagination(result.payload?.pagination);
+  if (!entries || !pagination) return { ok: false, status: result.status, error: UNEXPECTED_RESPONSE };
+  return { ok: true, status: result.status, entries, pagination };
+}
+
 export async function currentUserRequest(dependencies) {
   return interpretSession(await requestJson("/api/auth/me", {}, dependencies));
 }

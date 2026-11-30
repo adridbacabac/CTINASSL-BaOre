@@ -22,6 +22,7 @@ import {
   productSummaryRequest,
   updateAccountRequest,
   updateProductRequest,
+  listAuditRequest,
 } from "../lib/api";
 import {
   accountFormFor,
@@ -103,6 +104,10 @@ export function AppStateProvider({ children }) {
   const [accountsStatus, setAccountsStatus] = useState("idle");
   const [accountsError, setAccountsError] = useState("");
   const [accountPending, setAccountPending] = useState(false);
+  const [auditEntries, setAuditEntries] = useState([]);
+  const [auditStatus, setAuditStatus] = useState("idle");
+  const [auditError, setAuditError] = useState("");
+  const [auditPagination, setAuditPagination] = useState(emptyPagination);
 
   // Session / login
   const [authStatus, setAuthStatus] = useState("loading");
@@ -542,6 +547,21 @@ export function AppStateProvider({ children }) {
     ]);
   }
 
+  async function loadAudit(options = {}) {
+    setAuditStatus("loading");
+    setAuditError("");
+    const result = await listAuditRequest({ page: 1, pageSize: DEFAULT_PAGE_SIZE, ...options });
+    if (!result.ok) {
+      if (await handleSessionFailure(result)) return;
+      setAuditStatus("error");
+      setAuditError(result.error);
+      return;
+    }
+    setAuditEntries(result.entries);
+    setAuditPagination(result.pagination);
+    setAuditStatus("ready");
+  }
+
   async function handleSessionFailure(result) {
     if (result.status === 401) {
       rememberSession("unauthenticated", null);
@@ -833,6 +853,11 @@ export function AppStateProvider({ children }) {
     accountForm,
     setAccountForm,
     accountFieldErrors,
+    auditEntries,
+    auditStatus,
+    auditError,
+    auditPagination,
+    loadAudit,
     toast,
     mobileOpen,
     setMobileOpen,

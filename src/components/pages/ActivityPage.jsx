@@ -5,7 +5,22 @@ import { activityView, movementProductLabel } from "../../lib/products";
 import { DEFAULT_PAGE_SIZE } from "../../lib/constants";
 import { PaginationControls } from "../layout/PaginationControls";
 
-export function ActivityPage({ movements, movementsStatus, movementsError, movementsPagination, loadMovements, accounts, currentUser, movementDelta, movementLabel }) {
+export function ActivityPage({
+  movements,
+  movementsStatus,
+  movementsError,
+  movementsPagination,
+  loadMovements,
+  accounts,
+  currentUser,
+  movementDelta,
+  movementLabel,
+  auditEntries,
+  auditStatus,
+  auditError,
+  auditPagination,
+  loadAudit,
+}) {
   const [search, setSearch] = React.useState("");
   const [requestSearch, setRequestSearch] = React.useState("");
   const [page, setPage] = React.useState(1);
@@ -23,10 +38,14 @@ export function ActivityPage({ movements, movementsStatus, movementsError, movem
       active = false;
     };
   }, [loadMovements, page, pageSize, requestSearch]);
+  React.useEffect(() => {
+    loadAudit({ page: 1, pageSize: DEFAULT_PAGE_SIZE });
+  }, []);
   const view = activityView(movementsStatus, movements);
   const searching = search.trim().length > 0;
 
   return (
+    <div className="page-stack">
           <section className="content-card inventory-card page-block">
             <div className="card-head">
               <div>
@@ -41,7 +60,7 @@ export function ActivityPage({ movements, movementsStatus, movementsError, movem
               )}
             </div>
 
-            <div className="toolbar">
+            <div className="toolbar inventory-toolbar">
               <label className="search-box">
                 <Search size={16} />
                 <input
@@ -130,5 +149,44 @@ export function ActivityPage({ movements, movementsStatus, movementsError, movem
               />
             )}
           </section>
+          <section className="content-card inventory-card page-block">
+            <div className="card-head">
+              <div>
+                <div className="eyebrow"><Sparkles size={12} /> audit log</div>
+                <h3>Admin actions</h3>
+                <p>Product, account, and stock movement changes recorded with the responsible user.</p>
+              </div>
+              {auditPagination && <span className="pill-chip">{auditPagination.totalItems} entries</span>}
+            </div>
+            {auditStatus === "loading" && (
+              <div className="empty-state"><History size={26} /><strong>Loading audit history</strong></div>
+            )}
+            {auditStatus === "error" && (
+              <div className="empty-state"><History size={26} /><strong>Audit history could not be loaded</strong><span>{auditError}</span><button type="button" className="secondary-btn" onClick={() => loadAudit()}><RefreshCw size={15} /> Try again</button></div>
+            )}
+            {auditStatus === "ready" && (
+              auditEntries.length === 0 ? (
+                <div className="empty-state"><History size={26} /><strong>No audit entries yet</strong><span>Admin changes will appear here.</span></div>
+              ) : (
+                <div className="table-wrap">
+                  <table className="inventory-table">
+                    <thead><tr><th>When</th><th>Staff</th><th>Action</th><th>Details</th></tr></thead>
+                    <tbody>
+                      {auditEntries.map((entry) => (
+                        <tr key={entry.id}>
+                          <td>{entry.createdAt ? new Date(entry.createdAt).toLocaleString("en-PH", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—"}</td>
+                          <td>{entry.actorName}<br /><span>{entry.actorRole}</span></td>
+                          <td><span className="category-tag">{entry.action.replaceAll("_", " ")}</span></td>
+                          <td>{entry.summary}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            )}
+            {auditStatus === "ready" && <PaginationControls pagination={auditPagination} onPageChange={(page) => loadAudit({ page, pageSize: auditPagination.pageSize })} onPageSizeChange={(pageSize) => loadAudit({ page: 1, pageSize })} />}
+          </section>
+    </div>
   );
 }

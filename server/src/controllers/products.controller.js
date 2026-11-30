@@ -3,6 +3,7 @@ import { HttpError } from "../http/errors.js";
 import { parseBody, parseObjectId } from "../http/validation.js";
 import { paginationQueryShape } from "../http/pagination.js";
 import { expiryDateSchema } from "../http/expiryDate.js";
+import { recordAuditById } from "../services/audit.js";
 import {
   CATEGORIES,
   DEFAULT_REORDER_POINT,
@@ -161,6 +162,13 @@ export const productsController = {
       { ...input, brand: PRODUCT_BRAND },
       { actorId: req.user.id },
     );
+    await recordAuditById(req.user.id, {
+      action: "product_created",
+      entityType: "product",
+      entityId: product.id,
+      summary: `Created ${product.name} (${product.sku}).`,
+      after: { name: product.name, sku: product.sku, quantity: product.quantity, price: product.price },
+    });
     res.status(201).json({ product });
   },
 
@@ -172,19 +180,53 @@ export const productsController = {
       if (!isLockedBrand(changes.brand)) throw new HttpError(400, BRAND_MESSAGE);
       changes.brand = PRODUCT_BRAND;
     }
-    res.json({ product: await updateProduct(id, changes) });
+    const product = await updateProduct(id, changes);
+    await recordAuditById(req.user.id, {
+      action: "product_updated",
+      entityType: "product",
+      entityId: id,
+      summary: `Updated ${product.name} (${product.sku}).`,
+      after: changes,
+    });
+    res.json({ product });
   },
 
   async remove(req, res) {
     const product = await archiveProduct(productId(req));
+    await recordAuditById(req.user.id, {
+      action: "product_archived",
+      entityType: "product",
+      entityId: product.id,
+      summary: `Archived ${product.name} (${product.sku}).`,
+      before: { isArchived: false },
+      after: { isArchived: true },
+    });
     res.json({ message: "Product archived.", product });
   },
 
   async archive(req, res) {
-    res.json({ product: await archiveProduct(productId(req)) });
+    const product = await archiveProduct(productId(req));
+    await recordAuditById(req.user.id, {
+      action: "product_archived",
+      entityType: "product",
+      entityId: product.id,
+      summary: `Archived ${product.name} (${product.sku}).`,
+      before: { isArchived: false },
+      after: { isArchived: true },
+    });
+    res.json({ product });
   },
 
   async restore(req, res) {
-    res.json({ product: await restoreProduct(productId(req)) });
+    const product = await restoreProduct(productId(req));
+    await recordAuditById(req.user.id, {
+      action: "product_restored",
+      entityType: "product",
+      entityId: product.id,
+      summary: `Restored ${product.name} (${product.sku}).`,
+      before: { isArchived: true },
+      after: { isArchived: false },
+    });
+    res.json({ product });
   },
 };

@@ -31,6 +31,7 @@
 - Batch / lot codes and expiry dates on opening and incoming stock; tracked batches are consumed earliest-expiring first, legacy stock remains untracked, and accepted expiry dates run from 2025 to 2050
 - Activity history with product name and SKU snapshots, searchable by product, SKU, type, or note
 - Team account management (Admin): create, edit, reset password, delete
+- Audit log (Admin): append-only records for product, account, and stock movement actions
 - Stock bands: Out of stock (`0`), Low stock (at or below that SKU's reorder point), In stock (above it)
 - Inventory limits: quantity and per-SKU reorder point **0–99,999**, price **₱0–₱10,000.00**, SKU `PREFIX-123` matched to category, brand locked to Ba'Oré, movement note ≤ **500** characters
 
