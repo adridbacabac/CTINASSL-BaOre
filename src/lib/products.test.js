@@ -19,11 +19,13 @@ import {
   applyMovement,
   catalogView,
   createProductPayload,
+  filterMovements,
   movementPayload,
   movementProductLabel,
   nextSkuForCategory,
   openingStockNeedsRefresh,
   partitionByAvailability,
+  productsToCsv,
   removeProduct,
   shadesOfProduct,
   sortProducts,
@@ -408,5 +410,37 @@ describe("shade and shelf helpers", () => {
   test("returns no suggestion when the category is full or unknown", () => {
     assert.equal(nextSkuForCategory([{ ...lipstick, sku: "LIP-999" }], "Lips"), "");
     assert.equal(nextSkuForCategory([lipstick], "Hair"), "");
+  });
+});
+
+describe("export and activity search", () => {
+  test("exports a CSV with a header and escaped cells", () => {
+    const csv = productsToCsv([{ ...lipstick, name: 'Velvet, "Matte"' }]);
+    const [header, row] = csv.split("\r\n");
+    assert.equal(header, "SKU,Product,Category,Shade,Brand,Price (PHP),Quantity,Stock status");
+    assert.equal(row, 'LIP-001,"Velvet, ""Matte""",Lips,Rosewood,Ba\'Oré,399.00,28,In stock');
+  });
+
+  test("labels the stock state in the export", () => {
+    const rows = productsToCsv([{ ...lipstick, quantity: 0 }, { ...lipstick, quantity: 3 }, lipstick]).split("\r\n").slice(1);
+    assert.deepEqual(rows.map((row) => row.split(",").at(-1)), ["Out of stock", "Low stock", "In stock"]);
+  });
+
+  test("searches the activity log by product, SKU, type, or note", () => {
+    const log = [
+      { productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale", note: "Counter sale" },
+      { productName: "Lash Muse Mascara", sku: "EYE-004", type: "restock", note: "New shipment" },
+    ];
+    assert.deepEqual(filterMovements(log, "velvet").map((movement) => movement.sku), ["LIP-001"]);
+    assert.deepEqual(filterMovements(log, "eye-004").map((movement) => movement.sku), ["EYE-004"]);
+    assert.deepEqual(filterMovements(log, "restock").map((movement) => movement.sku), ["EYE-004"]);
+    assert.deepEqual(filterMovements(log, "shipment").map((movement) => movement.sku), ["EYE-004"]);
+  });
+
+  test("keeps the whole log when the search box is empty", () => {
+    const log = [{ productName: "Velvet Matte Lipstick", sku: "LIP-001", type: "sale" }];
+    assert.equal(filterMovements(log, "").length, 1);
+    assert.equal(filterMovements(log, "   ").length, 1);
+    assert.equal(filterMovements(log, undefined).length, 1);
   });
 });

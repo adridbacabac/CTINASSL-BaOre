@@ -1266,7 +1266,7 @@ a:focus-visible {
   transform: translateY(-50%);
 }
 .inventory-card { overflow: hidden; }
-.inventory-toolbar { align-items: center; }
+.inventory-toolbar { align-items: center; flex-wrap: wrap; }
 .inventory-toolbar .search-box {
   flex-direction: row;
   min-height: 38px;
@@ -1615,6 +1615,8 @@ a:focus-visible {
 .inventory-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 
 .detail-modal { width: min(680px, 100%); }
+
+.card-head-tools { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
 .detail-grid {
   display: grid;

@@ -19,6 +19,7 @@ import {
   skuMatchesCategory,
   skuPrefixForCategory,
 } from "./validation.js";
+import { movementLabel, stockStatus } from "./stock.js";
 
 const MOVEMENT_TYPES = ["restock", "sale", "adjustment", "return", "stock_in", "stock_out"];
 
@@ -75,6 +76,43 @@ export function normalizeMovement(movement) {
 
 export function sortProducts(products) {
   return [...products].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
+}
+
+/**
+ * Filters the activity log by product, SKU, movement type, or note.
+ *
+ * Movements keep a product-name and SKU snapshot, so a renamed or deleted product
+ * can still be found by the name it had when the movement was recorded.
+ */
+export function filterMovements(movements, query) {
+  const needle = String(query ?? "").trim().toLowerCase();
+  if (!needle) return movements;
+  return movements.filter((movement) => (
+    [movement.productName, movement.sku, movement.note, movementLabel(movement.type)]
+      .some((field) => String(field ?? "").toLowerCase().includes(needle))
+  ));
+}
+
+const CSV_COLUMNS = ["SKU", "Product", "Category", "Shade", "Brand", "Price (PHP)", "Quantity", "Stock status"];
+
+function csvCell(value) {
+  const text = String(value ?? "");
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+/** The current shelf as spreadsheet rows, so the data is not trapped in the app. */
+export function productsToCsv(products) {
+  const rows = products.map((product) => [
+    product.sku,
+    product.name,
+    product.category,
+    product.shade ?? "",
+    product.brand ?? "",
+    Number(product.price).toFixed(2),
+    product.quantity,
+    stockStatus(product.quantity).label,
+  ]);
+  return [CSV_COLUMNS, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
 }
 
 export function upsertProduct(products, product) {

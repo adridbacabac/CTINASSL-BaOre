@@ -1,6 +1,6 @@
 import React from "react";
-import { ClipboardList, Package, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
-import { catalogView, partitionByAvailability } from "../../lib/products";
+import { ClipboardList, Download, Package, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { catalogView, partitionByAvailability, productsToCsv } from "../../lib/products";
 import cloudNineBlushImage from "../../Product Images/Cloud Nine Blush.png";
 import dewyGlowFoundationImage from "../../Product Images/Dewy Glow Foundation.png";
 import lashMuseMascaraImage from "../../Product Images/Lash Muse Mascara.png";
@@ -37,6 +37,20 @@ const productImagesByName = {
 
 function productImageFor(item) {
   return productImagesBySku[item.sku] ?? productImagesByName[item.name] ?? null;
+}
+
+/** Hands the browser a CSV file without needing a round trip to the API. */
+function downloadCsv(filename, csv) {
+  // The byte-order mark keeps Excel from mangling Ba'Oré and accented shade names.
+  const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 function ProductCard({ item, index, isAdmin, money, stockStatus, soldOut, productPending, movementPending, openMovement, openEditProduct, deleteProduct, openProductDetail }) {
@@ -122,6 +136,11 @@ export function InventoryPage({ isAdmin, openAddProduct, openProductDetail, item
   const catalogState = catalogView(productsStatus, items);
   const { available, outOfStock } = partitionByAvailability(visibleItems);
 
+  function exportCsv() {
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadCsv(`baore-inventory-${stamp}.csv`, productsToCsv(visibleItems));
+  }
+
   function renderCard(item, index, soldOut) {
     return (
       <ProductCard
@@ -150,8 +169,13 @@ export function InventoryPage({ isAdmin, openAddProduct, openProductDetail, item
             <h3>All products</h3>
             <p>{isAdmin ? "Your complete Ba'Oré cosmetics catalogue." : "Quantities you can sell from today."}</p>
           </div>
-          <span className="pill-chip">{visibleItems.length} products</span>
-          {isAdmin && <button type="button" className="primary-btn inventory-add-btn" onClick={openAddProduct} disabled={productsStatus !== "ready" || productPending}><Plus size={15} /> Add product</button>}
+          <div className="card-head-tools">
+            <span className="pill-chip">{visibleItems.length} products</span>
+            <button type="button" className="secondary-btn" onClick={exportCsv} disabled={productsStatus !== "ready" || visibleItems.length === 0} title="Download the products shown as a CSV file">
+              <Download size={15} /> Export CSV
+            </button>
+            {isAdmin && <button type="button" className="primary-btn inventory-add-btn" onClick={openAddProduct} disabled={productsStatus !== "ready" || productPending}><Plus size={15} /> Add product</button>}
+          </div>
         </div>
 
         <div className="toolbar inventory-toolbar">

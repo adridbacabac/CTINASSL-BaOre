@@ -1,10 +1,14 @@
 import React from "react";
-import { History, RefreshCw, Sparkles } from "lucide-react";
+import { History, RefreshCw, Search, Sparkles } from "lucide-react";
 import { movementStaff } from "../../lib/accounts";
-import { activityView, movementProductLabel } from "../../lib/products";
+import { activityView, filterMovements, movementProductLabel } from "../../lib/products";
 
 export function ActivityPage({ movements, movementsStatus, movementsError, loadMovements, accounts, currentUser, movementDelta, movementLabel }) {
-  const view = activityView(movementsStatus, movements);
+  const [search, setSearch] = React.useState("");
+  const visibleMovements = filterMovements(movements, search);
+  const view = activityView(movementsStatus, visibleMovements);
+  const searching = search.trim().length > 0;
+
   return (
           <section className="content-card inventory-card page-block">
             <div className="card-head">
@@ -13,8 +17,25 @@ export function ActivityPage({ movements, movementsStatus, movementsError, loadM
                 <h3>Who changed the shelf</h3>
                 <p>Restocks, sales, adjustments, and returns, tied to the person who recorded them.</p>
               </div>
-              {(view === "ready" || view === "empty") && <span className="pill-chip">{movements.length} records</span>}
+              {(view === "ready" || view === "empty") && (
+                <span className="pill-chip">
+                  {searching ? `${visibleMovements.length} of ${movements.length}` : movements.length} records
+                </span>
+              )}
             </div>
+
+            <div className="toolbar">
+              <label className="search-box">
+                <Search size={16} />
+                <input
+                  aria-label="Search stock movements"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search product, SKU, type, or note..."
+                />
+              </label>
+            </div>
+
             {view === "loading" ? (
               <div className="empty-state">
                 <History size={26} />
@@ -42,7 +63,7 @@ export function ActivityPage({ movements, movementsStatus, movementsError, loadM
                     </tr>
                   </thead>
                   <tbody>
-                    {movements.map((movement) => {
+                    {visibleMovements.map((movement) => {
                       const product = movementProductLabel(movement);
                       const staff = movementStaff(movement, accounts, currentUser);
                       const delta = movementDelta(movement);
@@ -70,8 +91,8 @@ export function ActivityPage({ movements, movementsStatus, movementsError, loadM
             ) : (
               <div className="empty-state">
                 <History size={26} />
-                <strong>No stock movements yet</strong>
-                <span>Sales, restocks, and adjustments will be listed here.</span>
+                <strong>{movements.length ? "No movements match your search" : "No stock movements yet"}</strong>
+                <span>{movements.length ? "Try a product name, SKU, movement type, or note." : "Sales, restocks, and adjustments will be listed here."}</span>
               </div>
             )}
           </section>

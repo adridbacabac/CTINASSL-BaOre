@@ -7,7 +7,8 @@ import { shadesOfProduct } from "../../lib/products";
  *
  * One catalogue record is one shade/SKU, so "shades of this product" is every record
  * with the same name. The list is ordered emptiest first, which is what makes a
- * per-shade restock decision possible from a single screen.
+ * per-shade restock decision possible from a single screen. Movement history lives on
+ * the Activity screen, where it can be searched across the whole store.
  */
 export function ProductDetailModal({ product, items, isAdmin, money, stockStatus, onStock, onAddShade, onClose }) {
   React.useEffect(() => {

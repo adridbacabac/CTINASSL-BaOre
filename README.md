@@ -19,7 +19,9 @@
 - Sign in with store username and password
 - Admin and Employee roles (stored role `user` is labeled Employee in the UI)
 - Dashboard metrics, low-stock alerts, and inventory value (Admin)
-- Product catalogue with search, category, and stock-status filters
+- Product catalogue with search, category, and stock-status filters, plus sorting by newest, name, stock level, or price
+- CSV export of whatever the inventory screen is currently showing (filtered and sorted)
+- Per-shade **stock history** inside the product details panel: date, movement type, delta, before → after, and note
 - Product create, edit, and delete (Admin)
 - Shade families: one record per shade/SKU, so every shade gets its own card; clicking a card opens a details panel listing every shade of that product with its own stock, and **Add shade** prefills the family name, category, price, and next free SKU (Admin)
 - Sold-out shelf: out-of-stock products stay visible below the grid, dimmed but still actionable, so a restock is never one click further away
