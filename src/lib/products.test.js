@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   archiveProductRequest,
   createProductRequest,
+  listAllProductsRequest,
   listMovementsRequest,
   listArchivedProductsRequest,
   listMyMovementsRequest,
@@ -20,8 +21,11 @@ import { adminMovementTypes, employeeMovementTypes } from "./constants.js";
 import {
   activityView,
   applyMovement,
+  batchChoices,
   catalogView,
   createProductPayload,
+  defaultBatchCode,
+  expiryStatus,
   filterMovements,
   movementPayload,
   movementProductLabel,
@@ -99,7 +103,7 @@ const form = {
   quantity: "12",
   reorderPoint: "5",
   price: "549.50",
-  batchCode: " LOT-001 ",
+  batchCode: " SKN-100-OPEN-01 ",
   expiryDate: "2027-10-31",
 };
 
@@ -151,7 +155,7 @@ describe("product and movement API client", () => {
       shade: "Clear",
       price: 549.5,
       quantity: 12,
-      batchCode: "LOT-001",
+      batchCode: "SKN-100-OPEN-01",
       expiryDate: "2027-10-31",
       reorderPoint: 5,
     });
@@ -214,12 +218,12 @@ describe("product and movement API client", () => {
     });
     assert.equal(recorded.calls[0].credentials, "include");
 
-    const stockIn = movementPayload({ type: "stock_in", quantity: "3", note: "", direction: "out", batchCode: " LOT-1 ", expiryDate: "2027-01-31" }, lipstick.id);
+    const stockIn = movementPayload({ type: "stock_in", quantity: "3", note: "", direction: "out", batchCode: " LIP-001-OPEN-01 ", expiryDate: "2027-01-31" }, lipstick.id);
     assert.deepEqual(stockIn, {
       productId: lipstick.id,
       type: "stock_in",
       quantity: 3,
-      batchCode: "LOT-1",
+      batchCode: "LIP-001-OPEN-01",
       expiryDate: "2027-01-31",
     });
     const adjustment = movementPayload({ type: "adjustment", quantity: "1", note: "", direction: "out" }, lipstick.id);
@@ -263,6 +267,9 @@ describe("inventory form and state rules", () => {
   test("validates product fields the way the API does", () => {
     assert.equal(productFormError(form, "create"), "");
     assert.match(productFormError({ ...form, batchCode: "" }, "create"), /Batch \/ lot code is required/);
+    assert.match(productFormError({ ...form, batchCode: "LOT-001" }, "create"), /must look like SKN-100-OPEN-01/);
+    assert.match(productFormError({ ...form, batchCode: "SKN-100-OPEN-1" }, "create"), /must look like SKN-100-OPEN-01/);
+    assert.match(productFormError({ ...form, batchCode: "FAC-002-OPEN-01" }, "create"), /must look like SKN-100-OPEN-01/);
     assert.match(productFormError({ ...form, expiryDate: "2051-01-01" }, "create"), /between 2025 and 2050/);
     assert.equal(productFormError({ ...form, quantity: "0", batchCode: "", expiryDate: "" }, "create"), "");
     assert.match(productFormError({ ...form, reorderPoint: "" }, "create"), /Reorder point must be a whole number/);
@@ -285,8 +292,53 @@ describe("inventory form and state rules", () => {
     assert.match(productFormError({ ...form, quantity: "100000" }, "create"), /at most/);
     assert.equal(productFormError({ ...form, quantity: "" }, "edit"), "");
     for (const [category, sku] of [["Face", "FAC-001"], ["Lips", "LIP-023"], ["Cheeks", "CHK-105"], ["Eyes", "EYE-012"], ["Tools & Brushes", "TAB-001"], ["Skincare", "SKN-250"]]) {
-      assert.equal(productFormError({ ...form, category, sku }, "create"), "");
+      assert.equal(productFormError({ ...form, category, sku, batchCode: `${sku}-OPEN-01` }, "create"), "");
     }
+  });
+
+  test("sales, stock-outs, and adjustments must name a batch that exists on the product", () => {
+    const product = {
+      ...lipstick,
+      quantity: 9,
+      batches: [
+        { batchCode: "LIP-001-OPEN-02", expiryDate: "2028-03-01", quantity: 3 },
+        { batchCode: "LIP-001-OPEN-01", expiryDate: "2027-03-01", quantity: 4 },
+        { batchCode: "LIP-001-OPEN-03", expiryDate: "2027-01-01", quantity: 0 },
+      ],
+    };
+    const { batches, untrackedUnits } = batchChoices(product);
+    assert.deepEqual(batches.map((batch) => batch.batchCode), ["LIP-001-OPEN-01", "LIP-001-OPEN-02"]);
+    assert.equal(untrackedUnits, 2);
+    assert.equal(defaultBatchCode("sale", product), "LIP-001-OPEN-01");
+    assert.equal(defaultBatchCode("adjustment", product), "LIP-001-OPEN-01");
+    assert.equal(defaultBatchCode("restock", product), "");
+
+    const sale = { type: "sale", quantity: "2", note: "", direction: "out", batchCode: "LIP-001-OPEN-01", expiryDate: "" };
+    const fieldsFor = (value) => validateMovementFields(value, adminMovementTypes, product);
+    assert.deepEqual(fieldsFor(sale), {});
+    assert.match(fieldsFor({ ...sale, batchCode: "NOPE" }).batchCode, /exists for this product/);
+    assert.match(fieldsFor({ ...sale, batchCode: "LIP-001-OPEN-03" }).batchCode, /exists for this product/);
+    assert.equal(fieldsFor({ ...sale, quantity: "5" }).quantity, "Batch LIP-001-OPEN-01 only has 4 unit(s).");
+    assert.deepEqual(fieldsFor({ ...sale, batchCode: "", quantity: "2" }), {});
+    assert.match(fieldsFor({ ...sale, batchCode: "", quantity: "3" }).quantity, /Only 2 unit/);
+    const adjustIn = { ...sale, type: "adjustment", direction: "in", quantity: "50" };
+    assert.deepEqual(fieldsFor(adjustIn), {});
+    assert.match(fieldsFor({ ...adjustIn, batchCode: "" }).batchCode, /add the units to/);
+    const stockOut = validateMovementFields({ ...sale, type: "stock_out", batchCode: "NOPE" }, employeeMovementTypes, product);
+    assert.match(stockOut.batchCode, /exists for this product/);
+    const restock = { type: "restock", quantity: "1", note: "", direction: "out", batchCode: "LIP-001-OPEN-01", expiryDate: "2027-04-01" };
+    assert.match(fieldsFor(restock).expiryDate, /already expires on 2027-03-01/);
+    assert.deepEqual(fieldsFor({ ...restock, expiryDate: "2027-03-01" }), {});
+    assert.deepEqual(fieldsFor({ ...restock, batchCode: "LIP-001-OPEN-04" }), {});
+    assert.match(fieldsFor({ ...restock, batchCode: "NEW-LOT" }).batchCode, /must look like LIP-001-OPEN-01/);
+    assert.match(fieldsFor({ ...restock, batchCode: "FAC-002-OPEN-01" }).batchCode, /must look like LIP-001-OPEN-01/);
+
+    assert.deepEqual(movementPayload(sale, product.id), { productId: product.id, type: "sale", quantity: 2, batchCode: "LIP-001-OPEN-01" });
+    assert.deepEqual(
+      movementPayload({ ...adjustIn, expiryDate: "2027-03-01" }, product.id),
+      { productId: product.id, type: "adjustment", quantity: 50, batchCode: "LIP-001-OPEN-01", direction: "in" },
+    );
+    assert.equal("batchCode" in movementPayload({ ...sale, batchCode: "" }, product.id), false);
   });
 
   test("keeps edit payloads free of quantity and refreshes quantity only from a movement", () => {
@@ -321,6 +373,17 @@ describe("inventory form and state rules", () => {
       },
     );
     assert.deepEqual(restocked[0].batches, [{ batchCode: "LOT-2", expiryDate: "2027-04-30", quantity: 3 }]);
+    const original = [{ ...lipstick, batches: [{ batchCode: "LOT-1", expiryDate: "2027-01-31", quantity: 3 }] }];
+    const adjustedIn = applyMovement(original, {
+      productId: lipstick.id,
+      type: "adjustment",
+      direction: "in",
+      quantity: 2,
+      quantityAfter: 30,
+      batchAllocations: [{ batchCode: "LOT-1", expiryDate: "2027-01-31", quantity: 2 }],
+    });
+    assert.equal(adjustedIn[0].batches[0].quantity, 5);
+    assert.equal(original[0].batches[0].quantity, 3);
     const added = upsertProduct([], { ...lipstick, createdAt: "2026-11-21T02:00:00.000Z" });
     const older = upsertProduct(added, { ...lipstick, id: "older", createdAt: "2026-11-20T00:00:00.000Z" });
     assert.deepEqual(sortProducts(older).map((product) => product.id), [lipstick.id, "older"]);
@@ -334,9 +397,10 @@ describe("inventory form and state rules", () => {
     assert.equal(movementFormError({ type: "stock_out", quantity: "0", note: "", direction: "out" }, employeeMovementTypes), "Enter a whole number of units of 1 or more.");
     assert.match(movementFormError({ type: "stock_out", quantity: "100000", note: "", direction: "out" }, employeeMovementTypes), /at most/);
     assert.equal(movementFormError({ type: "stock_in", quantity: "2", batchCode: "", expiryDate: "", note: "" }, employeeMovementTypes), "Batch / lot code is required for stock-in.");
-    assert.match(movementFormError({ type: "stock_in", quantity: "2", batchCode: "LOT-1", expiryDate: "2027-02-30", note: "" }, employeeMovementTypes), /valid expiry date/);
-    assert.match(movementFormError({ type: "stock_in", quantity: "2", batchCode: "LOT-1", expiryDate: "2051-01-01", note: "" }, employeeMovementTypes), /between 2025 and 2050/);
-    assert.equal(movementFormError({ type: "stock_in", quantity: "2", batchCode: "LOT-1", expiryDate: "2027-02-28", note: "" }, employeeMovementTypes), "");
+    assert.match(movementFormError({ type: "stock_in", quantity: "2", batchCode: "LOT-1", expiryDate: "2027-02-28", note: "" }, employeeMovementTypes), /must look like LIP-001-OPEN-01/);
+    assert.match(movementFormError({ type: "stock_in", quantity: "2", batchCode: "LIP-001-OPEN-01", expiryDate: "2027-02-30", note: "" }, employeeMovementTypes), /valid expiry date/);
+    assert.match(movementFormError({ type: "stock_in", quantity: "2", batchCode: "LIP-001-OPEN-01", expiryDate: "2051-01-01", note: "" }, employeeMovementTypes), /between 2025 and 2050/);
+    assert.equal(movementFormError({ type: "stock_in", quantity: "2", batchCode: "LIP-001-OPEN-01", expiryDate: "2027-02-28", note: "" }, employeeMovementTypes), "");
     assert.match(movementFormError({ type: "stock_out", quantity: "1", note: "n".repeat(501), direction: "out" }, employeeMovementTypes), /Note must be/);
     assert.equal(movementFormError({ type: "adjustment", quantity: "1", note: "", direction: "sideways" }, adminMovementTypes), "Direction must be in or out for an adjustment.");
     assert.equal(catalogView("loading", []), "loading");
@@ -532,6 +596,50 @@ describe("export and activity search", () => {
     const [header, row] = csv.split("\r\n");
     assert.equal(header, "SKU,Product,Category,Shade,Brand,Price (PHP),Quantity,Reorder point,Stock status");
     assert.equal(row, 'LIP-001,"Velvet, ""Matte""",Lips,Rosewood,Ba\'Oré,399.00,28,5,In stock');
+  });
+
+  test("counts expired and expiring-soon units from batches with stock", () => {
+    const now = new Date("2026-12-01T15:00:00.000Z");
+    const status = expiryStatus([
+      { batchCode: "A", expiryDate: "2026-11-30", quantity: 2 },
+      { batchCode: "B", expiryDate: "2026-12-01", quantity: 3 },
+      { batchCode: "C", expiryDate: "2026-12-31", quantity: 4 },
+      { batchCode: "D", expiryDate: "2027-01-01", quantity: 5 },
+      { batchCode: "E", expiryDate: "2026-01-01", quantity: 0 },
+    ], now);
+    assert.deepEqual(status, { expiredUnits: 2, expiringSoonUnits: 7, nextExpiryDate: "2026-11-30" });
+    assert.deepEqual(expiryStatus([], now), { expiredUnits: 0, expiringSoonUnits: 0, nextExpiryDate: null });
+    assert.deepEqual(expiryStatus(undefined, now), { expiredUnits: 0, expiringSoonUnits: 0, nextExpiryDate: null });
+  });
+
+  test("neutralizes cells that a spreadsheet would run as formulas", () => {
+    const row = productsToCsv([{ ...lipstick, name: "=HYPERLINK(\"x\")", shade: "+1", brand: "@SUM(A1)", sku: "-2" }]).split("\r\n")[1];
+    assert.equal(row.startsWith("'-2,"), true);
+    assert.equal(row.includes('"\'=HYPERLINK(""x"")"'), true);
+    assert.equal(row.includes(",'+1,"), true);
+    assert.equal(row.includes(",'@SUM(A1),"), true);
+    assert.equal(productsToCsv([lipstick]).split("\r\n")[1].startsWith("LIP-001,"), true);
+  });
+
+  test("exports every page of filtered products", async () => {
+    const calls = [];
+    const pages = [
+      { products: [lipstick], pagination: { page: 1, pageSize: 100, totalItems: 2, totalPages: 2 } },
+      { products: [{ ...lipstick, id: "6740a1b2c3d4e5f678901235", sku: "LIP-002" }], pagination: { page: 2, pageSize: 100, totalItems: 2, totalPages: 2 } },
+    ];
+    const dependencies = {
+      env: {},
+      fetchImpl: async (url) => {
+        calls.push(url);
+        return jsonResponse(200, pages[calls.length - 1]);
+      },
+    };
+    const result = await listAllProductsRequest({ category: "Lips" }, {}, dependencies);
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.products.map((product) => product.sku), ["LIP-001", "LIP-002"]);
+    assert.equal(calls.length, 2);
+    assert.match(calls[0], /page=1&pageSize=100&category=Lips|category=Lips.*pageSize=100/);
+    assert.match(calls[1], /page=2/);
   });
 
   test("labels the stock state in the export", () => {

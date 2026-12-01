@@ -7,6 +7,8 @@ export const MIN_EXPIRY_YEAR = 2025;
 export const MAX_EXPIRY_YEAR = 2050;
 export const MIN_EXPIRY_DATE = `${MIN_EXPIRY_YEAR}-01-01`;
 export const MAX_EXPIRY_DATE = `${MAX_EXPIRY_YEAR}-12-31`;
+/** Keep in sync with EXPIRY_WARNING_DAYS in server/src/models/constants.js */
+export const EXPIRY_WARNING_DAYS = 30;
 export const emptyProduct = {
   name: "",
   category: "Face",
@@ -43,6 +45,8 @@ export const SKU_PREFIX_BY_CATEGORY = Object.freeze({
   Skincare: "SKN",
 });
 export const SKU_PATTERN = /^(FAC|LIP|CHK|EYE|TAB|SKN)-\d{3}$/;
+/** Keep in sync with BATCH_CODE_PATTERN in server/src/models/constants.js */
+export const BATCH_CODE_PATTERN = /^(FAC|LIP|CHK|EYE|TAB|SKN)-\d{3}-OPEN-\d{2}$/;
 
 export const employeeMovementTypes = [
   { id: "stock_out", label: "Stock out" },

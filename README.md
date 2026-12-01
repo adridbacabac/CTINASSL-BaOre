@@ -28,7 +28,7 @@
 - Sold-out shelf: out-of-stock products stay visible below the grid, dimmed but still actionable, so a restock is never one click further away
 - Restock list on the dashboard counts sold-out and low-stock shades together, emptiest first
 - Stock in / stock out and Admin movement types (restock, sale, adjustment, return)
-- Batch / lot codes and expiry dates on opening and incoming stock; tracked batches are consumed earliest-expiring first, legacy stock remains untracked, and accepted expiry dates run from 2025 to 2050
+- Batch / lot codes use the product SKU, then OPEN, then two digits (`LIP-001-OPEN-01`). Sales and adjustments name the batch; legacy stock with no batch stays untracked. Expiry dates run from 2025 to 2050 |
 - Activity history with product name and SKU snapshots, searchable by product, SKU, type, or note
 - Team account management (Admin): create, edit, reset password, delete
 - Audit log (Admin): append-only records for product, account, and stock movement actions

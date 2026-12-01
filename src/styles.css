@@ -1493,7 +1493,7 @@ a:focus-visible {
 }
 .product-expiry-summary b { color: var(--text); font-weight: 600; }
 .product-expiry-summary .expiry-flag { font-weight: 700; }
-.product-expiry-summary .expiry-flag.soon { color: var(--warning); }
+.product-expiry-summary .expiry-flag.soon { color: var(--danger); }
 .product-expiry-summary .expiry-flag.expired { color: var(--danger); }
 .product-card-actions {
   display: grid;
@@ -1728,6 +1728,8 @@ a:focus-visible {
   font-size: 11px;
 }
 .stock-pill.archived { color: var(--muted); background: rgba(99, 89, 113, 0.1); }
+.stock-pill.expiring { background: rgba(223, 93, 116, 0.12); color: var(--danger); }
+.stock-pill.expired { background: var(--danger); color: #fff; }
 .form-grid-hint { grid-column: 1 / -1; margin-top: -6px; }
 .movement-batch { display: block; min-width: 130px; font-size: 11px; }
 

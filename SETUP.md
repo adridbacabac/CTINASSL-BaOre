@@ -136,6 +136,7 @@ Starting the API (`npm run dev` / `npm start` in `server/`) also runs `ensureInd
 |---|---|
 | Product name | Required; at least 3 letters; max 120 characters; trim whitespace |
 | SKU | Exact `PREFIX-123` with uppercase prefix matching category: FAC, LIP, CHK, EYE, TAB, SKN |
+| Batch / lot code | That product's SKU, then `OPEN`, then two digits, such as `LIP-001-OPEN-01` |
 | Shade / color | Required; at least 3 letters; max 80 characters |
 | Brand | Always `Ba'Oré` (locked; not editable) |
 | Unit price (PHP) | **0–10,000.00**, at most two decimal places |

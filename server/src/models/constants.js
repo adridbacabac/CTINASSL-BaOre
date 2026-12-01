@@ -11,6 +11,10 @@ export const MIN_EXPIRY_YEAR = 2025;
 export const MAX_EXPIRY_YEAR = 2050;
 export const MAX_BATCH_CODE_LENGTH = 80;
 
+/** A batch with stock is "expiring soon" when its expiry date is this many days away or fewer. */
+export const EXPIRY_WARNING_DAYS = 30;
+export const EXPIRY_FILTERS = ["expired", "expiring_soon", "attention"];
+
 export const ADMIN_GUARD_ID = "admin-membership";
 
 /** Locked store brand for every product. */
@@ -27,6 +31,9 @@ export const SKU_PREFIX_BY_CATEGORY = Object.freeze({
 });
 
 export const SKU_PATTERN = /^(FAC|LIP|CHK|EYE|TAB|SKN)-\d{3}$/;
+
+/** Product SKU, then OPEN, then a two-digit batch number: LIP-001-OPEN-01. */
+export const BATCH_CODE_PATTERN = /^(FAC|LIP|CHK|EYE|TAB|SKN)-\d{3}-OPEN-\d{2}$/;
 
 export const PRODUCT_NAME_MAX = 120;
 export const SHADE_MAX = 80;

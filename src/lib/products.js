@@ -7,12 +7,16 @@ import {
   MAX_EXPIRY_YEAR,
   MIN_EXPIRY_YEAR,
   DEFAULT_REORDER_POINT,
+  EXPIRY_WARNING_DAYS,
   PRODUCT_BRAND,
   PRODUCT_NAME_MAX,
   SHADE_MAX,
 } from "./constants.js";
 import {
+  batchCodeFormatMessage,
+  batchCodeMatchesSku,
   hasMinLetters,
+  isValidBatchCodeFormat,
   PRICE_MESSAGE,
   PRODUCT_NAME_MESSAGE,
   SHADE_MESSAGE,
@@ -136,10 +140,31 @@ export function filterMovements(movements, query) {
   ));
 }
 
+/**
+ * Units in batches that have already expired or expire within the warning window.
+ * Dates compare at UTC midnight, the same way the server filters them.
+ */
+export function expiryStatus(batches, now = new Date()) {
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const warningEnd = today + EXPIRY_WARNING_DAYS * 86_400_000;
+  const status = { expiredUnits: 0, expiringSoonUnits: 0, nextExpiryDate: null };
+  for (const batch of batches ?? []) {
+    if (!batch?.expiryDate || !(batch.quantity > 0)) continue;
+    const expires = Date.parse(`${batch.expiryDate}T00:00:00.000Z`);
+    if (Number.isNaN(expires)) continue;
+    if (expires < today) status.expiredUnits += batch.quantity;
+    else if (expires <= warningEnd) status.expiringSoonUnits += batch.quantity;
+    if (!status.nextExpiryDate || batch.expiryDate < status.nextExpiryDate) status.nextExpiryDate = batch.expiryDate;
+  }
+  return status;
+}
+
 const CSV_COLUMNS = ["SKU", "Product", "Category", "Shade", "Brand", "Price (PHP)", "Quantity", "Reorder point", "Stock status"];
 
 function csvCell(value) {
-  const text = String(value ?? "");
+  let text = String(value ?? "");
+  // Spreadsheets run cells starting with these characters as formulas.
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
@@ -215,8 +240,8 @@ export function nextSkuForCategory(products, category) {
 export function applyMovement(products, movement) {
   return products.map((product) => {
     if (product.id !== movement.productId) return product;
-    let batches = [...(product.batches ?? [])];
-    if (BATCHED_IN_TYPES.includes(movement.type)) {
+    let batches = (product.batches ?? []).map((batch) => ({ ...batch }));
+    if (movementDelta(movement) > 0) {
       for (const allocation of movement.batchAllocations ?? []) {
         if (!allocation.batchCode || !allocation.expiryDate) continue;
         const existing = batches.find((batch) => batch.batchCode === allocation.batchCode && batch.expiryDate === allocation.expiryDate);
@@ -302,7 +327,7 @@ export function validateProductFields(form, mode) {
     if (Number.isInteger(quantity) && quantity > 0) {
       const batchCode = String(form.batchCode ?? "").trim();
       if (!batchCode) errors.batchCode = "Batch / lot code is required for opening stock.";
-      else if (batchCode.length > 80) errors.batchCode = "Batch / lot code must be 80 characters or fewer.";
+      else if (!batchCodeMatchesSku(batchCode, sku)) errors.batchCode = batchCodeFormatMessage(sku);
       if (!isSupportedExpiryDate(form.expiryDate)) {
         errors.expiryDate = `Enter a valid expiry date between ${MIN_EXPIRY_YEAR} and ${MAX_EXPIRY_YEAR}.`;
       }
@@ -347,7 +372,27 @@ export function updateProductPayload(form, product) {
   return Object.keys(changes).length ? changes : null;
 }
 
-export function validateMovementFields(form, allowedTypes) {
+/** Sales, stock-outs, and adjustments act on a batch already on the shelf. */
+export function movementPicksBatch(type) {
+  return type === "sale" || type === "stock_out" || type === "adjustment";
+}
+
+/** Batches that still hold stock, earliest expiry first, plus legacy units with no batch. */
+export function batchChoices(product) {
+  const batches = (product?.batches ?? [])
+    .filter((batch) => batch.quantity > 0)
+    .sort((left, right) => left.expiryDate.localeCompare(right.expiryDate) || left.batchCode.localeCompare(right.batchCode));
+  const tracked = batches.reduce((sum, batch) => sum + batch.quantity, 0);
+  return { batches, untrackedUnits: Math.max(0, (product?.quantity ?? 0) - tracked) };
+}
+
+/** Default batch for a movement type: earliest expiry for picks, blank for new arrivals. */
+export function defaultBatchCode(type, product) {
+  if (!movementPicksBatch(type)) return "";
+  return batchChoices(product).batches[0]?.batchCode ?? "";
+}
+
+export function validateMovementFields(form, allowedTypes, product) {
   const errors = {};
   if (!allowedTypes.some((type) => type.id === form.type)) {
     errors.type = "You do not have access to this action.";
@@ -363,10 +408,33 @@ export function validateMovementFields(form, allowedTypes) {
   }
   if (BATCHED_IN_TYPES.includes(form.type)) {
     const batchCode = String(form.batchCode ?? "").trim();
+    const sku = String(product?.sku ?? "").trim();
     if (!batchCode) errors.batchCode = "Batch / lot code is required for stock-in.";
-    else if (batchCode.length > 80) errors.batchCode = "Batch / lot code must be 80 characters or fewer.";
+    else if (sku ? !batchCodeMatchesSku(batchCode, sku) : !isValidBatchCodeFormat(batchCode)) {
+      errors.batchCode = batchCodeFormatMessage(sku);
+    }
     if (!isSupportedExpiryDate(form.expiryDate)) {
       errors.expiryDate = `Enter a valid expiry date between ${MIN_EXPIRY_YEAR} and ${MAX_EXPIRY_YEAR}.`;
+    }
+    const existing = batchChoices(product).batches.find((batch) => batch.batchCode === batchCode);
+    if (existing && !errors.expiryDate && existing.expiryDate !== form.expiryDate) {
+      errors.expiryDate = `Batch ${batchCode} already expires on ${existing.expiryDate}.`;
+    }
+  }
+  if (product && movementPicksBatch(form.type)) {
+    const { batches, untrackedUnits } = batchChoices(product);
+    const batchCode = String(form.batchCode ?? "");
+    const removing = form.type !== "adjustment" || form.direction === "out";
+    if (batchCode) {
+      const chosen = batches.find((batch) => batch.batchCode === batchCode);
+      if (!chosen) errors.batchCode = "Choose a batch / lot that exists for this product.";
+      else if (removing && !errors.quantity && quantity > chosen.quantity) {
+        errors.quantity = `Batch ${chosen.batchCode} only has ${chosen.quantity} unit(s).`;
+      }
+    } else if (batches.length > 0 && !(removing && untrackedUnits > 0)) {
+      errors.batchCode = removing ? "Choose the batch / lot to remove stock from." : "Choose the batch / lot to add the units to.";
+    } else if (removing && !errors.quantity && quantity > untrackedUnits) {
+      errors.quantity = `Only ${untrackedUnits} unit(s) are not assigned to a batch.`;
     }
   }
   const note = form.note.trim();
@@ -387,6 +455,8 @@ export function movementPayload(form, productId) {
   if (BATCHED_IN_TYPES.includes(form.type)) {
     payload.batchCode = form.batchCode.trim();
     payload.expiryDate = form.expiryDate;
+  } else if (movementPicksBatch(form.type) && form.batchCode) {
+    payload.batchCode = form.batchCode;
   }
   if (form.type === "adjustment") payload.direction = form.direction === "out" ? "out" : "in";
   return payload;

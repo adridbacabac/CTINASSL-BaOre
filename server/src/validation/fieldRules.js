@@ -4,6 +4,7 @@ import {
   PRODUCT_NAME_MAX,
   SHADE_MAX,
   SKU_PREFIX_BY_CATEGORY,
+  BATCH_CODE_PATTERN,
   SKU_PATTERN,
   PASSWORD_SPECIAL_CHARS,
   PASSWORD_SPECIAL_PATTERN,
@@ -43,6 +44,23 @@ export function isValidSkuFormat(sku) {
 export function skuMatchesCategory(sku, category) {
   const prefix = skuPrefixForCategory(category);
   return Boolean(prefix) && isValidSkuFormat(sku) && sku.startsWith(`${prefix}-`);
+}
+
+export function batchCodeExample(sku) {
+  return isValidSkuFormat(sku) ? `${sku}-OPEN-01` : "LIP-001-OPEN-01";
+}
+
+export function batchCodeFormatMessage(sku) {
+  return `Batch / lot code must look like ${batchCodeExample(sku)} (the product SKU, OPEN, then a two-digit number).`;
+}
+
+export function isValidBatchCodeFormat(batchCode) {
+  return typeof batchCode === "string" && BATCH_CODE_PATTERN.test(batchCode);
+}
+
+/** The batch code must be that product's SKU, then OPEN, then two digits. */
+export function batchCodeMatchesSku(batchCode, sku) {
+  return isValidSkuFormat(sku) && isValidBatchCodeFormat(batchCode) && batchCode.startsWith(`${sku}-OPEN-`);
 }
 
 export function isLockedBrand(value) {

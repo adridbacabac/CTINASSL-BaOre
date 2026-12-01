@@ -24,24 +24,24 @@ export const starterDemoMovements = [
   {
     sku: "FAC-002", type: "stock_in", quantity: 1, quantityBefore: 16, quantityAfter: 17,
     userRole: "user", note: "Received supplier delivery", createdAt: "2026-11-20T09:00:00.000Z",
-    batchCode: "FAC-002-DELIVERY-01", expiryDate: "2027-12-31",
-    batchAllocations: [{ batchCode: "FAC-002-DELIVERY-01", expiryDate: "2027-12-31", quantity: 1 }],
+    batchCode: "FAC-002-OPEN-02", expiryDate: "2027-12-31",
+    batchAllocations: [{ batchCode: "FAC-002-OPEN-02", expiryDate: "2027-12-31", quantity: 1 }],
   },
   {
     sku: "FAC-002", type: "stock_out", quantity: 1, quantityBefore: 17, quantityAfter: 16,
     userRole: "user", note: "Issued to sales floor", createdAt: "2026-11-20T11:00:00.000Z",
-    batchAllocations: [{ batchCode: "FAC-002-DELIVERY-01", expiryDate: "2027-12-31", quantity: 1 }],
+    batchAllocations: [{ batchCode: "FAC-002-OPEN-02", expiryDate: "2027-12-31", quantity: 1 }],
   },
   {
     sku: "CHK-003", type: "return", quantity: 1, quantityBefore: 4, quantityAfter: 5,
     userRole: "admin", note: "Customer return - sealed item", createdAt: "2026-11-22T13:20:00.000Z",
-    batchCode: "CHK-003-RETURN-01", expiryDate: "2027-06-30",
-    batchAllocations: [{ batchCode: "CHK-003-RETURN-01", expiryDate: "2027-06-30", quantity: 1 }],
+    batchCode: "CHK-003-OPEN-02", expiryDate: "2027-06-30",
+    batchAllocations: [{ batchCode: "CHK-003-OPEN-02", expiryDate: "2027-06-30", quantity: 1 }],
   },
   {
     sku: "CHK-003", type: "sale", quantity: 1, quantityBefore: 5, quantityAfter: 4,
     userRole: "admin", note: "In-store customer purchase", createdAt: "2026-11-23T09:10:00.000Z",
-    batchAllocations: [{ batchCode: "CHK-003-RETURN-01", expiryDate: "2027-06-30", quantity: 1 }],
+    batchAllocations: [{ batchCode: "CHK-003-OPEN-02", expiryDate: "2027-06-30", quantity: 1 }],
   },
   {
     sku: "FAC-005", type: "adjustment", direction: "out", quantity: 1, quantityBefore: 3, quantityAfter: 2,

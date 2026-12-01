@@ -2,6 +2,7 @@ import { HttpError } from "../http/errors.js";
 import {
   CATEGORIES,
   DEFAULT_REORDER_POINT,
+  EXPIRY_WARNING_DAYS,
   MAX_PRODUCT_PRICE,
   MAX_PRODUCT_QUANTITY,
   OPENING_STOCK_NOTE,
@@ -10,7 +11,13 @@ import {
 } from "../models/constants.js";
 import { Product, deriveStockStatus } from "../models/Product.js";
 import { StockMovement } from "../models/StockMovement.js";
-import { BRAND_MESSAGE, SKU_CATEGORY_MESSAGE, skuMatchesCategory } from "../validation/fieldRules.js";
+import {
+  batchCodeFormatMessage,
+  batchCodeMatchesSku,
+  BRAND_MESSAGE,
+  SKU_CATEGORY_MESSAGE,
+  skuMatchesCategory,
+} from "../validation/fieldRules.js";
 import { paginationFor } from "../http/pagination.js";
 import { runTransaction } from "./transaction.js";
 
@@ -69,7 +76,22 @@ async function assertSkuAvailable(sku, exceptId, session) {
   if (await query) throw new HttpError(409, DUPLICATE_SKU);
 }
 
-export async function listProducts({ search, family, category, stockStatus, archived = "false", page = 1, pageSize = 25 } = {}) {
+/**
+ * Batch filter for the expiry view. Only batches that still hold stock count, and dates
+ * compare at UTC midnight because expiry dates are stored as date-only UTC values.
+ */
+export function expiryBatchFilter(expiry, now = new Date()) {
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const warningEnd = new Date(today.getTime() + EXPIRY_WARNING_DAYS * 86_400_000);
+  const ranges = {
+    expired: { $lt: today },
+    expiring_soon: { $gte: today, $lte: warningEnd },
+    attention: { $lte: warningEnd },
+  };
+  return { $elemMatch: { quantity: { $gt: 0 }, expiryDate: ranges[expiry] } };
+}
+
+export async function listProducts({ search, family, category, stockStatus, expiry, archived = "false", page = 1, pageSize = 25 } = {}) {
   const filter = { archivedAt: archived === "true" ? { $ne: null } : null };
   if (category) filter.category = category;
   if (family) filter.name = new RegExp(`^${escapeRegex(family)}$`, "i");
@@ -86,6 +108,7 @@ export async function listProducts({ search, family, category, stockStatus, arch
     };
     filter.$expr = statusExpressions[stockStatus];
   }
+  if (expiry) filter.batches = expiryBatchFilter(expiry);
   const totalItems = await Product.countDocuments(filter);
   const pagination = paginationFor(page, pageSize, totalItems);
   const sort = family ? { quantity: 1, createdAt: -1, _id: -1 } : { createdAt: -1, _id: -1 };
@@ -186,6 +209,9 @@ export async function createProduct(input, { actorId }) {
   }
   if (!skuMatchesCategory(input.sku, input.category)) {
     throw new HttpError(400, SKU_CATEGORY_MESSAGE);
+  }
+  if (input.quantity > 0 && !batchCodeMatchesSku(input.batchCode, input.sku)) {
+    throw new HttpError(400, batchCodeFormatMessage(input.sku));
   }
   const { batchCode, expiryDate, ...productInput } = input;
   const openingBatch = input.quantity > 0

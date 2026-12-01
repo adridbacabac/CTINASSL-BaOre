@@ -227,6 +227,20 @@ export function listArchivedProductsRequest(options = {}, dependencies) {
   return productListRequest("/api/products", { ...options, archived: "true" }, dependencies);
 }
 
+/** Every product matching the filters, walking the API's pages (largest page size is 100). */
+export async function listAllProductsRequest(options = {}, { archived = false } = {}, dependencies) {
+  const request = archived ? listArchivedProductsRequest : listProductsRequest;
+  const products = [];
+  for (let page = 1; ; page += 1) {
+    const result = await request({ ...options, page, pageSize: 100 }, dependencies);
+    if (!result.ok) return result;
+    products.push(...result.products);
+    if (page >= result.pagination.totalPages) {
+      return { ok: true, status: result.status, products };
+    }
+  }
+}
+
 function normalizeProductSummary(raw) {
   if (!raw || typeof raw !== "object") return null;
   const countFields = ["productCount", "totalUnits", "lowStockCount", "outOfStockCount", "restockCount"];

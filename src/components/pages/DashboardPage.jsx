@@ -53,7 +53,7 @@ export function DashboardPage({ isAdmin, productSummary, summaryStatus, summaryE
           )}
           {isAdmin && (
           <article className="stat-card">
-            <div className="stat-label">Inventory value <span className="icon-box lilac"><CircleDollarSign size={18} /></span></div>
+            <div className="stat-label">Retail value <span className="icon-box lilac"><CircleDollarSign size={18} /></span></div>
             <div className="stat-value money-value">{money(productSummary.inventoryValue)}</div>
             <div className="stat-foot">Total value at selling price</div>
           </article>

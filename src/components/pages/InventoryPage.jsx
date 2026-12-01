@@ -1,6 +1,7 @@
 import React from "react";
 import { Archive, ClipboardList, Download, Package, Pencil, Plus, RefreshCw, RotateCcw, Search } from "lucide-react";
-import { catalogView, partitionByAvailability, productsToCsv } from "../../lib/products";
+import { listAllProductsRequest } from "../../lib/api";
+import { catalogView, expiryStatus, partitionByAvailability, productsToCsv } from "../../lib/products";
 import { DEFAULT_PAGE_SIZE } from "../../lib/constants";
 import { PaginationControls } from "../layout/PaginationControls";
 import cloudNineBlushImage from "../../Product Images/Cloud Nine Blush.png";
@@ -60,13 +61,8 @@ function ProductCard({ item, index, isAdmin, archiveView, money, stockStatus, so
   const image = productImageFor(item);
   const quantityClass = status.className === "ok" ? "" : `qty-${status.className}`;
   const shadeLabel = item.shade ? ` ${item.shade}` : "";
-  const nextExpiryBatch = item.batches?.length
-    ? item.batches.reduce((soonest, batch) => batch.expiryDate < soonest.expiryDate ? batch : soonest)
-    : null;
-  const nextExpiryDate = nextExpiryBatch ? new Date(`${nextExpiryBatch.expiryDate}T00:00:00.000Z`) : null;
-  const today = new Date();
-  today.setUTCHours(0, 0, 0, 0);
-  const daysUntilExpiry = nextExpiryDate ? Math.ceil((nextExpiryDate - today) / 86_400_000) : null;
+  const expiry = expiryStatus(item.batches);
+  const nextExpiryDate = expiry.nextExpiryDate ? new Date(`${expiry.nextExpiryDate}T00:00:00.000Z`) : null;
 
   // The whole card opens the detail view, so every action button has to stop the
   // click from bubbling or the modal would open behind the action the person chose.
@@ -108,6 +104,12 @@ function ProductCard({ item, index, isAdmin, archiveView, money, stockStatus, so
           <div className="product-card-status">
             {archiveView && <span className="stock-pill archived">Archived</span>}
             <span className={`stock-pill ${status.className}`}>{status.label}</span>
+            {expiry.expiredUnits > 0 && (
+              <span className="stock-pill expired" title={`${expiry.expiredUnits} unit(s) past their expiry date`}>Expired</span>
+            )}
+            {expiry.expiringSoonUnits > 0 && (
+              <span className="stock-pill expiring" title={`${expiry.expiringSoonUnits} unit(s) expire within 30 days`}>Expiring soon</span>
+            )}
           </div>
         </div>
         <div className="product-card-meta">
@@ -122,13 +124,12 @@ function ProductCard({ item, index, isAdmin, archiveView, money, stockStatus, so
             <b className={quantityClass}>{item.quantity} <small>{status.className === "ok" ? "pcs" : "left"}</small></b>
           </div>
         </div>
-        {nextExpiryBatch && (
+        {nextExpiryDate && (
           <div className="product-expiry-summary">
             <span>Next expiry</span>
             <b>{nextExpiryDate.toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })}</b>
-            {daysUntilExpiry < 0
-              ? <span className="expiry-flag expired">Expired</span>
-              : daysUntilExpiry <= 30 && <span className="expiry-flag soon">Expiring soon</span>}
+            {expiry.expiredUnits > 0 && <span className="expiry-flag expired">{expiry.expiredUnits} expired</span>}
+            {expiry.expiringSoonUnits > 0 && <span className="expiry-flag soon">{expiry.expiringSoonUnits} expiring soon</span>}
           </div>
         )}
         <div className="product-card-actions" aria-label={`Actions for ${item.name}`}>
@@ -190,6 +191,7 @@ export function InventoryPage({
   restoreProduct,
 }) {
   const [stockFilter, setStockFilter] = React.useState("all");
+  const [expiryFilter, setExpiryFilter] = React.useState("all");
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(DEFAULT_PAGE_SIZE);
   const [requestSearch, setRequestSearch] = React.useState(search);
@@ -205,7 +207,9 @@ export function InventoryPage({
     search: requestSearch.trim(),
     ...(filter === "All categories" ? {} : { category: filter }),
     ...(apiStockStatus ? { stockStatus: apiStockStatus } : {}),
+    ...(expiryFilter === "all" ? {} : { expiry: expiryFilter }),
   };
+  const filtersActive = Boolean(requestSearch) || filter !== "All categories" || stockFilter !== "all" || expiryFilter !== "all";
   React.useEffect(() => {
     let active = true;
     const load = archiveView ? loadArchivedProducts : loadProducts;
@@ -215,7 +219,7 @@ export function InventoryPage({
     return () => {
       active = false;
     };
-  }, [archiveView, filter, loadArchivedProducts, loadProducts, page, pageSize, requestSearch, stockFilter]);
+  }, [archiveView, expiryFilter, filter, loadArchivedProducts, loadProducts, page, pageSize, requestSearch, stockFilter]);
 
   const sourceItems = archiveView ? archivedItems : items;
   const sourceStatus = archiveView ? archivedProductsStatus : productsStatus;
@@ -225,9 +229,21 @@ export function InventoryPage({
   const catalogState = catalogView(sourceStatus, sourceItems);
   const { available, outOfStock } = partitionByAvailability(visibleItems);
 
-  function exportCsv() {
+  const [exportState, setExportState] = React.useState({ pending: false, error: "" });
+
+  async function exportCsv() {
+    if (exportState.pending) return;
+    setExportState({ pending: true, error: "" });
+    const { page: _page, pageSize: _pageSize, ...filters } = requestQuery;
+    const result = await listAllProductsRequest(filters, { archived: archiveView });
+    if (!result.ok) {
+      setExportState({ pending: false, error: result.error || "Could not export the inventory." });
+      return;
+    }
     const stamp = new Date().toISOString().slice(0, 10);
-    downloadCsv(`baore-inventory-page-${page}-${stamp}.csv`, productsToCsv(visibleItems));
+    const name = archiveView ? "baore-archived-products" : "baore-inventory";
+    downloadCsv(`${name}-${stamp}.csv`, productsToCsv(result.products));
+    setExportState({ pending: false, error: "" });
   }
 
   function renderCard(item, index, soldOut) {
@@ -268,12 +284,14 @@ export function InventoryPage({
                 {archiveView ? "Active inventory" : "Archived"}
               </button>
             )}
-            <button type="button" className="secondary-btn" onClick={exportCsv} disabled={sourceStatus !== "ready" || visibleItems.length === 0} title="Download this page as a CSV file">
-              <Download size={15} /> Export CSV
+            <button type="button" className="secondary-btn" onClick={exportCsv} disabled={exportState.pending || sourceStatus !== "ready" || visibleItems.length === 0} title="Download every product matching the current search and filters as a CSV file">
+              <Download size={15} /> {exportState.pending ? "Exporting…" : "Export CSV"}
             </button>
             {isAdmin && !archiveView && <button type="button" className="primary-btn inventory-add-btn" onClick={openAddProduct} disabled={productsStatus !== "ready" || productPending}><Plus size={15} /> Add product</button>}
           </div>
         </div>
+
+        {exportState.error && <p className="form-error" role="alert">{exportState.error}</p>}
 
         <div className="toolbar inventory-toolbar">
           <label className="search-box">
@@ -294,6 +312,15 @@ export function InventoryPage({
               <option value="ok">In stock</option>
               <option value="low">Low stock</option>
               <option value="out">Out of stock</option>
+            </select>
+          </label>
+          <label className="inventory-filter">
+            <span>Expiry</span>
+            <select aria-label="Filter by expiry" value={expiryFilter} onChange={(e) => { setPage(1); setExpiryFilter(e.target.value); }}>
+              <option value="all">All expiry dates</option>
+              <option value="attention">Expired or expiring soon</option>
+              <option value="expiring_soon">Expiring within 30 days</option>
+              <option value="expired">Expired</option>
             </select>
           </label>
         </div>
@@ -336,8 +363,8 @@ export function InventoryPage({
             ) : (
               <div className="empty-state inventory-empty">
                 <Package size={26} />
-                <strong>{requestSearch || filter !== "All categories" || stockFilter !== "all" ? "No products found" : archiveView ? "No archived products" : "No products yet"}</strong>
-                <span>{requestSearch || filter !== "All categories" || stockFilter !== "all" ? "Try another search, category, or stock status." : archiveView ? "Products you archive will be kept here and can be restored." : "The catalogue is empty."}</span>
+                <strong>{filtersActive ? "No products found" : archiveView ? "No archived products" : "No products yet"}</strong>
+                <span>{filtersActive ? "Try another search, category, stock status, or expiry filter." : archiveView ? "Products you archive will be kept here and can be restored." : "The catalogue is empty."}</span>
               </div>
             )}
 

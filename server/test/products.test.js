@@ -41,7 +41,7 @@ const newProduct = {
   brand: "Ba'Oré",
   shade: "Clear",
   quantity: 12,
-  batchCode: "OPEN-001",
+  batchCode: "SKN-100-OPEN-01",
   expiryDate: "2027-10-31",
   price: 549.5,
 };
@@ -199,6 +199,43 @@ describe("product API", { concurrency: 1 }, () => {
       assert.equal(unknownQuery.body.error, "Invalid request.");
     });
 
+    test("filters by expiry using only batches that still hold stock", async () => {
+      const day = 86_400_000;
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const at = (offsetDays) => new Date(today.getTime() + offsetDays * day);
+      await Product.updateOne({ _id: lipstick._id }, { $set: { batches: [
+        { batchCode: "OLD", expiryDate: at(-3), quantity: 2 },
+        { batchCode: "NEW", expiryDate: at(400), quantity: 26 },
+      ] } });
+      await Product.updateOne({ _id: blush._id }, { $set: { batches: [
+        { batchCode: "SOON", expiryDate: at(30), quantity: 4 },
+      ] } });
+      await Product.create({
+        name: "Lash Muse Mascara", category: "Eyes", sku: "EYE-004", quantity: 5, price: 429, shade: "Jet Black",
+        batches: [{ batchCode: "EYE-004-OPEN-01", expiryDate: at(31), quantity: 5 }],
+      });
+
+      const cookie = cookieFor(employee);
+      const skus = async (expiry) => {
+        const response = await request(app).get("/api/products").query({ expiry }).set("Cookie", cookie);
+        assert.equal(response.status, 200, expiry);
+        return response.body.products.map((product) => product.sku).sort();
+      };
+      assert.deepEqual(await skus("expired"), ["LIP-001"]);
+      assert.deepEqual(await skus("expiring_soon"), ["CHK-003"]);
+      assert.deepEqual(await skus("attention"), ["CHK-003", "LIP-001"]);
+
+      const combined = await request(app).get("/api/products")
+        .query({ expiry: "attention", stockStatus: "low_stock" }).set("Cookie", cookie);
+      assert.deepEqual(combined.body.products.map((product) => product.sku), ["CHK-003"]);
+      assert.equal(combined.body.pagination.totalItems, 1);
+
+      const bad = await request(app).get("/api/products").query({ expiry: "soon" }).set("Cookie", cookie);
+      assert.equal(bad.status, 400);
+      assert.match(bad.body.error, /Expiry filter/);
+    });
+
     test("filters shade families by exact product name for paged detail views", async () => {
       await Product.create([
         { name: "Velvet Matte Lipstick", category: "Lips", sku: "LIP-002", shade: "Ruby", quantity: 3, price: 399 },
@@ -329,7 +366,7 @@ describe("product API", { concurrency: 1 }, () => {
       assert.equal(product.reorderPoint, 5);
       assert.equal(product.price, 549.5);
       assert.equal(product.stockStatus, "in_stock");
-      assert.deepEqual(product.batches, [{ batchCode: "OPEN-001", expiryDate: "2027-10-31", quantity: 12 }]);
+      assert.deepEqual(product.batches, [{ batchCode: "SKN-100-OPEN-01", expiryDate: "2027-10-31", quantity: 12 }]);
       assertSafe(response);
 
       const movements = await StockMovement.find({ productId: product.id }).lean();
@@ -344,7 +381,7 @@ describe("product API", { concurrency: 1 }, () => {
         batchCode: allocation.batchCode,
         expiryDate: allocation.expiryDate.toISOString().slice(0, 10),
         quantity: allocation.quantity,
-      })), [{ batchCode: "OPEN-001", expiryDate: "2027-10-31", quantity: 12 }]);
+      })), [{ batchCode: "SKN-100-OPEN-01", expiryDate: "2027-10-31", quantity: 12 }]);
       assert.equal(movement.productName, "Glow Serum");
       assert.equal(movement.sku, "SKN-100");
       assert.equal(String(movement.userId), String(admin._id));
@@ -370,13 +407,13 @@ describe("product API", { concurrency: 1 }, () => {
 
     test("accepts a per-SKU reorder point on create", async () => {
       const response = await request(app).post("/api/products").set("Cookie", cookieFor(admin))
-        .send({ ...newProduct, sku: "SKN-101", quantity: 12, reorderPoint: 15 });
+        .send({ ...newProduct, sku: "SKN-101", batchCode: "SKN-101-OPEN-01", quantity: 12, reorderPoint: 15 });
       assert.equal(response.status, 201);
       assert.equal(response.body.product.reorderPoint, 15);
       assert.equal(response.body.product.stockStatus, "low_stock");
 
       const noLowStockBand = await request(app).post("/api/products").set("Cookie", cookieFor(admin))
-        .send({ ...newProduct, sku: "SKN-102", quantity: 12, reorderPoint: 0 });
+        .send({ ...newProduct, sku: "SKN-102", batchCode: "SKN-102-OPEN-01", quantity: 12, reorderPoint: 0 });
       assert.equal(noLowStockBand.status, 201);
       assert.equal(noLowStockBand.body.product.stockStatus, "in_stock");
     });
@@ -407,6 +444,11 @@ describe("product API", { concurrency: 1 }, () => {
         [{ ...newProduct, quantity: 1e20 }, /Quantity must be a whole number/],
         [{ ...newProduct, quantity: 100_000 }, /Quantity must be a whole number/],
         [{ ...newProduct, batchCode: undefined }, /Batch \/ lot code is required for opening stock/],
+        [{ ...newProduct, batchCode: "OPEN-001" }, /must look like SKN-100-OPEN-01/],
+        [{ ...newProduct, batchCode: "SKN-100-OPEN-1" }, /must look like SKN-100-OPEN-01/],
+        [{ ...newProduct, batchCode: "skn-100-OPEN-01" }, /must look like/],
+        [{ ...newProduct, batchCode: "SKN-100-OPEN-001" }, /must look like/],
+        [{ ...newProduct, batchCode: "FAC-002-OPEN-01" }, /must look like SKN-100-OPEN-01/],
         [{ ...newProduct, expiryDate: undefined }, /Expiry date is required for opening stock/],
         [{ ...newProduct, expiryDate: "2051-01-01" }, /from 2025 to 2050/],
         [{ ...newProduct, expiryDate: "2024-12-31" }, /from 2025 to 2050/],
@@ -444,7 +486,7 @@ describe("product API", { concurrency: 1 }, () => {
 
     test("duplicate SKUs return 409", async () => {
       const response = await request(app).post("/api/products").set("Cookie", cookieFor(admin))
-        .send({ ...newProduct, category: "Lips", sku: "LIP-001", shade: "Rosewood" });
+        .send({ ...newProduct, category: "Lips", sku: "LIP-001", batchCode: "LIP-001-OPEN-01", shade: "Rosewood" });
       assert.equal(response.status, 409);
       assert.deepEqual(response.body, { error: "That SKU is already in use." });
       assert.equal(await Product.countDocuments({ sku: "LIP-001" }), 1);

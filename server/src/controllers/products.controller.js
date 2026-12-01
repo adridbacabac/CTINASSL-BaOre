@@ -7,6 +7,7 @@ import { recordAuditById } from "../services/audit.js";
 import {
   CATEGORIES,
   DEFAULT_REORDER_POINT,
+  EXPIRY_FILTERS,
   MAX_BATCH_CODE_LENGTH,
   MAX_PRODUCT_PRICE,
   MAX_PRODUCT_QUANTITY,
@@ -17,6 +18,8 @@ import {
 import { hasAtMostTwoDecimalPlaces, isNonnegativeInteger } from "../models/validators.js";
 import { archiveProduct, createProduct, getProduct, getProductSummary, listProducts, restoreProduct, updateProduct } from "../services/products.js";
 import {
+  batchCodeFormatMessage,
+  batchCodeMatchesSku,
   BRAND_MESSAGE,
   hasMinLetters,
   isLockedBrand,
@@ -33,7 +36,7 @@ const CATEGORY_MESSAGE = `Category must be one of: ${CATEGORIES.join(", ")}.`;
 const QUANTITY_MESSAGE = `Quantity must be a whole number from 0 to ${MAX_PRODUCT_QUANTITY.toLocaleString("en-US")}.`;
 const REORDER_POINT_MESSAGE = `Reorder point must be a whole number from 0 to ${MAX_PRODUCT_QUANTITY.toLocaleString("en-US")}.`;
 const QUANTITY_EDIT_MESSAGE = "Quantity cannot be edited here. Record a stock movement to change it.";
-const BATCH_CODE_MESSAGE = `Batch / lot code must be ${MAX_BATCH_CODE_LENGTH} characters or fewer.`;
+const BATCH_CODE_MESSAGE = batchCodeFormatMessage();
 
 const nameSchema = z.string({ error: "Product name is required." })
   .trim()
@@ -95,6 +98,9 @@ const createSchema = z.strictObject({
   if (!skuMatchesCategory(value.sku, value.category)) {
     ctx.addIssue({ code: "custom", path: ["sku"], message: SKU_CATEGORY_MESSAGE });
   }
+  if (value.batchCode !== undefined && !batchCodeMatchesSku(value.batchCode, value.sku)) {
+    ctx.addIssue({ code: "custom", path: ["batchCode"], message: batchCodeFormatMessage(value.sku) });
+  }
   if (value.brand !== undefined && !isLockedBrand(value.brand)) {
     ctx.addIssue({ code: "custom", path: ["brand"], message: BRAND_MESSAGE });
   }
@@ -125,6 +131,7 @@ const listQuerySchema = z.strictObject({
   family: z.string({ error: "Family must be text." }).trim().min(1).max(PRODUCT_NAME_MAX).optional(),
   category: categorySchema.optional(),
   stockStatus: z.enum(["in_stock", "low_stock", "out_of_stock"]).optional(),
+  expiry: z.enum(EXPIRY_FILTERS, { error: "Expiry filter must be expired, expiring_soon, or attention." }).optional(),
   archived: z.enum(["true", "false"], { error: "Archived must be true or false." }).optional(),
   ...paginationQueryShape,
 });

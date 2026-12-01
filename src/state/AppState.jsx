@@ -47,6 +47,7 @@ import {
 } from "../lib/constants";
 import {
   createProductPayload,
+  defaultBatchCode,
   movementPayload,
   openingStockNeedsRefresh,
   sortProducts,
@@ -749,14 +750,15 @@ export function AppStateProvider({ children }) {
   }
 
   function openMovement(item) {
+    const type = isAdmin ? "restock" : "stock_out";
     setMovementModal(item);
     setMovementFieldErrors({});
     setMovementForm({
-      type: isAdmin ? "restock" : "stock_out",
+      type,
       quantity: "",
       note: "",
       direction: "out",
-      batchCode: "",
+      batchCode: defaultBatchCode(type, item),
       expiryDate: "",
     });
   }
@@ -764,7 +766,7 @@ export function AppStateProvider({ children }) {
   async function saveMovement(event) {
     event.preventDefault();
     if (!movementModal || !currentUser || movementPending) return;
-    const fieldErrors = validateMovementFields(movementForm, movementTypes);
+    const fieldErrors = validateMovementFields(movementForm, movementTypes, movementModal);
     setMovementFieldErrors(fieldErrors);
     if (Object.keys(fieldErrors).length > 0) {
       setToast(Object.values(fieldErrors)[0]);

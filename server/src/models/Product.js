@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import {
+  BATCH_CODE_PATTERN,
   CATEGORIES,
   DEFAULT_REORDER_POINT,
   MAX_PRODUCT_PRICE,
@@ -14,7 +15,16 @@ import { hasMinLetters, isLockedBrand, skuMatchesCategory } from "../validation/
 
 const batchSchema = new mongoose.Schema(
   {
-    batchCode: { type: String, required: true, trim: true, maxlength: 80 },
+    batchCode: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 80,
+      validate: {
+        validator: (value) => BATCH_CODE_PATTERN.test(value),
+        message: "Batch / lot code must look like LIP-001-OPEN-01 (the product SKU, OPEN, then a two-digit number).",
+      },
+    },
     expiryDate: { type: Date, required: true },
     quantity: {
       type: Number,

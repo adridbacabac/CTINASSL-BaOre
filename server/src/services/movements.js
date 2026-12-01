@@ -4,6 +4,7 @@ import { Product } from "../models/Product.js";
 import { StockMovement } from "../models/StockMovement.js";
 import { paginationFor } from "../http/pagination.js";
 import { runTransaction } from "./transaction.js";
+import { batchCodeFormatMessage, batchCodeMatchesSku } from "../validation/fieldRules.js";
 
 const NOT_FOUND = "Product not found.";
 const FORBIDDEN = "You do not have access to this action.";
@@ -12,6 +13,9 @@ const QUANTITY_TOO_LARGE = `Quantity must be at most ${MAX_MOVEMENT_QUANTITY.toL
 const STOCK_CEILING = `That movement would push stock above ${MAX_PRODUCT_QUANTITY.toLocaleString("en-US")}.`;
 const NOTE_TOO_LONG = `Note must be ${MAX_MOVEMENT_NOTE} characters or fewer.`;
 const BATCH_CODE_CONFLICT = "That batch / lot code already exists with a different expiry date.";
+const UNKNOWN_BATCH = "That batch / lot code does not exist for this product.";
+const CHOOSE_BATCH_OUT = "Choose the batch / lot to remove stock from.";
+const CHOOSE_BATCH_IN = "Choose the batch / lot to add the units to.";
 
 const ADMIN_MOVEMENT_TYPES = ["restock", "sale", "adjustment", "return"];
 const USER_MOVEMENT_TYPES = ["stock_in", "stock_out"];
@@ -93,6 +97,9 @@ export async function recordMovement(input, { actorId, actorRole }) {
     if (product.archivedAt) {
       throw new HttpError(409, "Archived products must be restored before stock can be changed.");
     }
+    if (input.batchCode !== undefined && !batchCodeMatchesSku(input.batchCode, product.sku)) {
+      throw new HttpError(400, batchCodeFormatMessage(product.sku));
+    }
 
     const delta = movementDelta(input);
     const projected = product.quantity + delta;
@@ -113,25 +120,35 @@ export async function recordMovement(input, { actorId, actorRole }) {
       if (existing) existing.quantity += input.quantity;
       else batches.push({ batchCode: input.batchCode, expiryDate, quantity: input.quantity });
       batchAllocations.push({ batchCode: input.batchCode, expiryDate, quantity: input.quantity });
-    } else if (delta < 0) {
-      let remaining = input.quantity;
-      const orderedBatches = batches
-        .filter((batch) => batch.quantity > 0)
-        .sort((left, right) => left.expiryDate - right.expiryDate || left.batchCode.localeCompare(right.batchCode));
-      for (const batch of orderedBatches) {
-        if (remaining === 0) break;
-        const quantity = Math.min(batch.quantity, remaining);
-        batch.quantity -= quantity;
-        remaining -= quantity;
-        batchAllocations.push({ batchCode: batch.batchCode, expiryDate: batch.expiryDate, quantity });
+    } else {
+      const stocked = batches.filter((batch) => batch.quantity > 0);
+      const untrackedQuantity = Math.max(0, product.quantity - stocked.reduce((sum, batch) => sum + batch.quantity, 0));
+      const chosen = input.batchCode === undefined
+        ? null
+        : stocked.find((batch) => batch.batchCode === input.batchCode);
+      if (input.batchCode !== undefined && !chosen) throw new HttpError(400, UNKNOWN_BATCH);
+
+      if (delta < 0) {
+        if (chosen) {
+          if (chosen.quantity < input.quantity) {
+            throw new HttpError(409, `Batch ${chosen.batchCode} only has ${chosen.quantity} unit(s).`);
+          }
+          chosen.quantity -= input.quantity;
+          batchAllocations.push({ batchCode: chosen.batchCode, expiryDate: chosen.expiryDate, quantity: input.quantity });
+        } else if (untrackedQuantity >= input.quantity) {
+          // Legacy units recorded before batches existed can still be removed without a batch.
+          batchAllocations.push({ batchCode: null, expiryDate: null, quantity: input.quantity });
+        } else if (stocked.length > 0) {
+          throw new HttpError(400, CHOOSE_BATCH_OUT);
+        } else {
+          throw new HttpError(409, INSUFFICIENT);
+        }
+      } else if (chosen) {
+        chosen.quantity += input.quantity;
+        batchAllocations.push({ batchCode: chosen.batchCode, expiryDate: chosen.expiryDate, quantity: input.quantity });
+      } else if (stocked.length > 0) {
+        throw new HttpError(400, CHOOSE_BATCH_IN);
       }
-      const untrackedQuantity = product.quantity - batches.reduce((sum, batch) => sum + batch.quantity, 0)
-        - batchAllocations.reduce((sum, allocation) => sum + allocation.quantity, 0);
-      if (remaining > 0 && untrackedQuantity >= remaining) {
-        batchAllocations.push({ batchCode: null, expiryDate: null, quantity: remaining });
-        remaining = 0;
-      }
-      if (remaining > 0) throw new HttpError(409, INSUFFICIENT);
     }
 
     const filter = delta < 0

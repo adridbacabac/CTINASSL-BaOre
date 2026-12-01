@@ -11,7 +11,7 @@ import {
   SHADE_MAX,
   SKU_LIMIT,
 } from "../../lib/constants";
-import { skuPrefixForCategory } from "../../lib/validation";
+import { batchCodeExample, skuPrefixForCategory } from "../../lib/validation";
 
 function FieldError({ message }) {
   return message ? <span className="field-error">{message}</span> : null;
@@ -166,12 +166,13 @@ export function ProductModal({
                       Batch / lot code
                       <input
                         value={form.batchCode}
-                        maxLength={80}
+                        maxLength={15}
                         required
                         aria-invalid={Boolean(fieldErrors.batchCode)}
                         onChange={(e) => setForm({ ...form, batchCode: e.target.value })}
-                        placeholder="e.g. LOT-2026-04"
+                        placeholder={`e.g. ${batchCodeExample(form.sku.trim())}`}
                       />
+                      <span className="field-hint">Format: {batchCodeExample(form.sku.trim())}</span>
                       <FieldError message={fieldErrors.batchCode} />
                     </label>
                     <label>
@@ -188,7 +189,7 @@ export function ProductModal({
                       <FieldError message={fieldErrors.expiryDate} />
                     </label>
                   </div>
-                  <span className="field-hint">Opening stock is tracked in this batch. Dates are limited to 2025 to 2050.</span>
+                  <span className="field-hint">Opening stock is tracked in this batch. Use this product's SKU, then OPEN, then two digits. Dates are limited to 2025 to 2050.</span>
                 </>
               )}
               <div className="form-grid">

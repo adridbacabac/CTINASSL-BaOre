@@ -127,7 +127,7 @@ Defined in `server/src/models/Product.js`.
 
 Indexes: unique `sku`.
 
-The sum of tracked batch quantities is at most the product's on-hand quantity. The difference is untracked stock, which preserves older legacy quantities and adjustments that do not identify a shipment. Current starter-catalogue stock and new product opening quantities, restocks, employee stock-ins, and returns are tracked with a batch code and expiry date. Reusing a batch code combines quantity only when its expiry date matches.
+The sum of tracked batch quantities is at most the product's on-hand quantity. The difference is untracked stock, which preserves older legacy quantities and adjustments that do not identify a shipment. Current starter-catalogue stock and new product opening quantities, restocks, employee stock-ins, and returns are tracked with a batch code and expiry date. A batch code is the product SKU, then `OPEN`, then a two-digit number (`LIP-001-OPEN-01`). Reusing a batch code combines quantity only when its expiry date matches.
 
 Each SKU stores its own `reorderPoint`. Existing products without the field and new products that omit it use the default of 5:
 
@@ -186,7 +186,7 @@ The guard document ensures concurrent account changes conflict on the same docum
 | Archive a product | Sets `archivedAt`; stock, batches, and movement history remain stored but are excluded from active inventory totals |
 | Restore a product | Clears `archivedAt`; preserved stock and batches return to active inventory |
 | Stock-in/restock/return | Adds stock to a product batch identified by batch code and expiry date; same-code batches with a different expiry are rejected |
-| Stock-out/sale/adjustment out | Consumes tracked stock in earliest-expiry-first order, then consumes untracked stock; allocation is snapshotted on the movement |
+| Stock-out/sale/adjustment | Removes from (or, for adjustment in, adds to) the existing batch the user picks; unknown batch codes are rejected. Without a batch, only untracked stock can be removed. The allocation is snapshotted on the movement |
 | Edit a product | Updates catalogue fields only; `quantity` is rejected by the API |
 | Delete a user | Deletes the account; historical movements remain and show as `Unknown` in the UI |
 | Logout | Increments `sessionVersion` and clears the cookie |
