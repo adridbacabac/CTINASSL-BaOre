@@ -12,7 +12,6 @@ import {
 import { isPositiveInteger } from "../models/validators.js";
 import { listMovements, recordMovement } from "../services/movements.js";
 import { batchCodeFormatMessage, isValidBatchCodeFormat } from "../validation/fieldRules.js";
-import { recordAuditById } from "../services/audit.js";
 
 const QUANTITY_MESSAGE = `Quantity must be a whole number from 1 to ${MAX_MOVEMENT_QUANTITY.toLocaleString("en-US")}.`;
 const TYPE_MESSAGE = `Movement type must be one of: ${MOVEMENT_TYPES.join(", ")}.`;
@@ -79,19 +78,6 @@ export const movementsController = {
       { ...input, productId, note },
       { actorId: req.user.id, actorRole: req.user.role },
     );
-    await recordAuditById(req.user.id, {
-      action: "stock_movement_recorded",
-      entityType: "movement",
-      entityId: movement.id,
-      summary: `Recorded ${movement.type} of ${movement.quantity} units for ${movement.productName} (${movement.sku}).`,
-      after: {
-        type: movement.type,
-        quantity: movement.quantity,
-        quantityBefore: movement.quantityBefore,
-        quantityAfter: movement.quantityAfter,
-        sku: movement.sku,
-      },
-    });
     res.status(201).json({ movement });
   },
 };

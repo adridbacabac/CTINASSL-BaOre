@@ -154,7 +154,7 @@ export function ActivityPage({
               <div>
                 <div className="eyebrow"><Sparkles size={12} /> audit log</div>
                 <h3>Admin actions</h3>
-                <p>Product, account, and stock movement changes recorded with the responsible user.</p>
+                <p>Product and account changes, recorded with the person who made them. Stock changes stay in the table above.</p>
               </div>
               {auditPagination && <span className="pill-chip">{auditPagination.totalItems} entries</span>}
             </div>
@@ -166,7 +166,7 @@ export function ActivityPage({
             )}
             {auditStatus === "ready" && (
               auditEntries.length === 0 ? (
-                <div className="empty-state"><History size={26} /><strong>No audit entries yet</strong><span>Admin changes will appear here.</span></div>
+                <div className="empty-state"><History size={26} /><strong>No audit entries yet</strong><span>Account and product changes will appear here.</span></div>
               ) : (
                 <div className="table-wrap">
                   <table className="inventory-table">

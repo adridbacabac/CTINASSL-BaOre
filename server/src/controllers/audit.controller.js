@@ -5,7 +5,7 @@ import { paginationFor } from "../http/pagination.js";
 import { parseBody } from "../http/validation.js";
 
 const querySchema = z.strictObject({
-  entityType: z.enum(["product", "account", "movement"]).optional(),
+  entityType: z.enum(["product", "account"]).optional(),
   search: z.string().trim().max(100).optional(),
   ...paginationQueryShape,
 });

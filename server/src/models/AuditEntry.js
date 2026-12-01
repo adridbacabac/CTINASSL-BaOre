@@ -6,7 +6,7 @@ const auditEntrySchema = new mongoose.Schema(
     actorName: { type: String, required: true, trim: true, maxlength: 100 },
     actorRole: { type: String, required: true, enum: ["admin", "user"] },
     action: { type: String, required: true, trim: true, maxlength: 80 },
-    entityType: { type: String, required: true, enum: ["product", "account", "movement"] },
+    entityType: { type: String, required: true, enum: ["product", "account"] },
     entityId: { type: mongoose.Schema.Types.Mixed, required: true },
     summary: { type: String, required: true, trim: true, maxlength: 500 },
     before: { type: mongoose.Schema.Types.Mixed, default: null },
