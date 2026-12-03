@@ -147,8 +147,8 @@ export function updateAccountRequest(id, changes, dependencies) {
   return singleAccountRequest(accountPath(id), { method: "PATCH", body: changes }, dependencies);
 }
 
-export function resetAccountPasswordRequest(id, password, dependencies) {
-  return singleAccountRequest(`${accountPath(id)}/password`, { method: "PATCH", body: { password } }, dependencies);
+export function resetAccountPasswordRequest(id, input, dependencies) {
+  return singleAccountRequest(`${accountPath(id)}/password`, { method: "PATCH", body: input }, dependencies);
 }
 
 export async function deleteAccountRequest(id, dependencies) {

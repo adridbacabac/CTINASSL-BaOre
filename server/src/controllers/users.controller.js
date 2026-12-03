@@ -64,7 +64,14 @@ const updateSchema = z.strictObject({
   role: roleSchema.optional(),
 }).refine((value) => Object.keys(value).length > 0, "Send at least one field to update.");
 
-const passwordResetSchema = z.strictObject({ password: passwordSchema });
+const passwordResetSchema = z.strictObject({
+  password: passwordSchema,
+  confirmPassword: z.string({ error: "Confirm the new password." }),
+  currentPassword: z.string({ error: "Your current password is required." }).min(1, "Your current password is required."),
+}).refine((value) => value.password === value.confirmPassword, {
+  message: "New passwords do not match.",
+  path: ["confirmPassword"],
+});
 
 function accountId(req) {
   return parseObjectId(req.params.id, "Invalid account id.");
@@ -105,8 +112,8 @@ export function createUsersController(env) {
 
     async resetPassword(req, res) {
       const id = accountId(req);
-      const { password } = parseBody(passwordResetSchema, req.body);
-      const user = await resetAccountPassword(id, password, {
+      const { password, currentPassword } = parseBody(passwordResetSchema, req.body);
+      const user = await resetAccountPassword(id, password, currentPassword, {
         actorId: req.user.id,
         bcryptCost: env.bcryptCost,
       });

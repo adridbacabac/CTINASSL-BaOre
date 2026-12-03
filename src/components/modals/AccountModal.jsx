@@ -14,20 +14,28 @@ function FieldError({ message }) {
   return message ? <span className="field-error">{message}</span> : null;
 }
 
-function PasswordField({ value, onChange, error, id = "account-password" }) {
+function PasswordField({
+  value,
+  onChange,
+  error,
+  id = "account-password",
+  title = "Password",
+  hint = true,
+  placeholder = "At least 8 characters",
+}) {
   return (
     <label htmlFor={id}>
-      {id === "account-password-reset" ? "New password" : "Password"}
+      {title}
       <PasswordInput
         id={id}
         value={value}
         onChange={onChange}
-        placeholder="At least 8 characters"
-        autoComplete="new-password"
+        placeholder={placeholder}
+        autoComplete={id === "account-current-password" ? "current-password" : "new-password"}
         invalid={Boolean(error)}
-        label="password"
+        label={title.toLowerCase()}
       />
-      <span className="field-hint">{PASSWORD_RULES_MESSAGE}</span>
+      {hint && <span className="field-hint">{PASSWORD_RULES_MESSAGE}</span>}
       <FieldError message={error} />
     </label>
   );
@@ -79,9 +87,28 @@ export function AccountModal({
                   <p>Set a new password for <strong>{account.name}</strong> ({account.username}). Their other signed-in sessions will end.</p>
                   <PasswordField
                     id="account-password-reset"
+                    title="New password"
                     value={accountForm.password}
                     error={fieldErrors.password}
                     onChange={(e) => setAccountForm({ ...accountForm, password: e.target.value })}
+                  />
+                  <PasswordField
+                    id="account-password-confirm"
+                    title="Confirm new password"
+                    hint={false}
+                    placeholder="Re-enter new password"
+                    value={accountForm.confirmPassword}
+                    error={fieldErrors.confirmPassword}
+                    onChange={(e) => setAccountForm({ ...accountForm, confirmPassword: e.target.value })}
+                  />
+                  <PasswordField
+                    id="account-current-password"
+                    title="Your current password"
+                    hint={false}
+                    placeholder="Enter your current password"
+                    value={accountForm.currentPassword}
+                    error={fieldErrors.currentPassword}
+                    onChange={(e) => setAccountForm({ ...accountForm, currentPassword: e.target.value })}
                   />
                 </>
               ) : (

@@ -448,6 +448,9 @@ describe("inventory form and state rules", () => {
     assert.equal(dashboard.includes("product?.name"), false);
     assert.equal(dashboard.includes("productSummary.lowStockCount"), true);
     assert.equal(dashboard.includes("isAdmin ? lowStockCount"), false);
+    assert.equal(dashboard.includes('className="stats-grid cols-5"'), true);
+    assert.equal(dashboard.includes("productSummary.inventoryValue"), true);
+    assert.equal(dashboard.includes("productSummary.outOfStockCount"), true);
     assert.equal(appState.includes("lowStockProducts"), false);
     assert.equal(appState.includes("quantity) <= LOW_STOCK"), false);
     const inventory = readFileSync(join(srcDir, "components", "pages", "InventoryPage.jsx"), "utf8");

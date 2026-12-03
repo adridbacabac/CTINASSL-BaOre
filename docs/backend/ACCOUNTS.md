@@ -15,7 +15,7 @@ All responses are JSON. Errors use `{ "error": "..." }`. No response includes `p
 | `GET /api/users` | None | `200` `{ "users": [account, ...] }`, oldest first |
 | `POST /api/users` | `name`, `username`, `email`, `password`, `role` | `201` `{ "user": account }` |
 | `PATCH /api/users/:id` | One or more of `name`, `username`, `email`, `role` | `200` `{ "user": account }` |
-| `PATCH /api/users/:id/password` | `password` | `200` `{ "user": account, "message": "..." }` |
+| `PATCH /api/users/:id/password` | `password`, `confirmPassword`, `currentPassword` | `200` `{ "user": account, "message": "..." }` |
 | `DELETE /api/users/:id` | None | `200` `{ "message": "Account deleted." }` |
 
 An account object has exactly these fields:
@@ -41,6 +41,8 @@ Bodies are parsed with strict Zod schemas before any database call. Unknown fiel
 | `username` | Trimmed and lowercased for storage. Must be 3–20 characters, start with a letter, and use only letters, numbers, and `_` (no spaces, dots, or hyphens). |
 | `email` | Trimmed and lowercased, at most 254 characters, `name@domain.tld` shape |
 | `password` | Create and reset only. At least 8 characters, at most 72 UTF-8 bytes, with uppercase, lowercase, a number, and one of `! @ # $ % ^ & * _ -`. Not trimmed. Existing weaker hashes still work for login until reset. |
+| `confirmPassword` | Reset only. Must exactly match the new `password`. |
+| `currentPassword` | Reset only. The acting admin must enter their own current password; it is checked against their bcrypt hash before the reset. |
 | `role` | `admin` or `user`. There is no `employee` role. |
 
 `PATCH /api/users/:id` needs at least one field. An `:id` that is not a 24-character hex ObjectId returns `400` with `Invalid account id.` An unknown id returns `404` with `Account not found.`
@@ -69,6 +71,8 @@ The caller cannot delete their own account (`403` `You cannot delete your own ac
 
 `PATCH /api/users/:id/password` runs inside `runAdminMembershipChange` (same guard and admin re-check as create/update/delete). It stores a new bcrypt hash and increments the account's `sessionVersion`. Session tokens carry that version in the `sv` claim, and `requireAuth` rejects a token whose version no longer matches the database. Every existing session for that account ends on its next request with `401`.
 
+The request must include the new password twice (`password` and `confirmPassword`) and the acting admin's `currentPassword`. The server rejects a mismatch or incorrect current password before changing the target account. Password values are not included in responses or audit summaries.
+
 When an admin resets their own password, the response sets a new cookie for the current browser, so that session continues. Other sessions for the same account end.
 
 Tokens issued before this change have no `sv` claim and match accounts with no `sessionVersion`. Both count as version 0, so existing sessions keep working until a reset.
@@ -85,6 +89,6 @@ The Team page loads accounts only for an admin session. A `401` from an account 
 
 - Logout and password reset end sessions early via `sessionVersion`. A deleted or demoted account loses access on its next request.
 - Deleting an account leaves its stock movements in place with the deleted account id. The Activity page shows those rows as `Unknown` because the name is no longer available; the audit trail itself is not erased.
-- Any admin can reset any other admin's password, which gives them access to that account. There is no separate confirmation step or audit record for account changes.
-- Every account write waits on the guard document, not only admin changes. This keeps the rules in one place and is not a concern at store scale.
+- Any admin can reset any other admin's password after confirming their own current password. This does not distinguish a primary/owner admin account.
 - There is no self-service password change and no email verification.
+- Every account write waits on the guard document, not only admin changes. This keeps the rules in one place and is not a concern at store scale.

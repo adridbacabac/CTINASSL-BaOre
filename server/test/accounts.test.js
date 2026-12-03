@@ -335,7 +335,11 @@ describe("account management API", { concurrency: 1 }, () => {
   test("resets a password with bcrypt and signs out that account's sessions", async () => {
     const employeeCookie = cookieFor(employee);
     const reset = await request(app).patch(`/api/users/${employee._id}/password`)
-      .set("Cookie", cookieFor(admin)).send({ password: STRONG_RESET });
+      .set("Cookie", cookieFor(admin)).send({
+        password: STRONG_RESET,
+        confirmPassword: STRONG_RESET,
+        currentPassword: "test-only-admin-password",
+      });
     assert.equal(reset.status, 200);
     assert.equal(reset.body.user.id, String(employee._id));
     assertNoHash(reset);
@@ -361,17 +365,48 @@ describe("account management API", { concurrency: 1 }, () => {
     assert.equal(fresh.status, 200);
 
     const invalid = await request(app).patch(`/api/users/${employee._id}/password`)
-      .set("Cookie", cookieFor(admin)).send({ password: "short" });
+      .set("Cookie", cookieFor(admin)).send({
+        password: "short",
+        confirmPassword: "short",
+        currentPassword: "test-only-admin-password",
+      });
     assert.equal(invalid.status, 400);
     const missing = await request(app).patch(`/api/users/${new mongoose.Types.ObjectId()}/password`)
-      .set("Cookie", cookieFor(admin)).send({ password: STRONG_RESET });
+      .set("Cookie", cookieFor(admin)).send({
+        password: STRONG_RESET,
+        confirmPassword: STRONG_RESET,
+        currentPassword: "test-only-admin-password",
+      });
     assert.equal(missing.status, 404);
+
+    const mismatch = await request(app).patch(`/api/users/${employee._id}/password`)
+      .set("Cookie", cookieFor(admin)).send({
+        password: STRONG_RESET,
+        confirmPassword: "Different#Pass1",
+        currentPassword: "test-only-admin-password",
+      });
+    assert.equal(mismatch.status, 400);
+
+    const wrongCurrent = await request(app).patch(`/api/users/${employee._id}/password`)
+      .set("Cookie", cookieFor(admin)).send({
+        password: STRONG_RESET,
+        confirmPassword: STRONG_RESET,
+        currentPassword: "incorrect-admin-password",
+      });
+    assert.equal(wrongCurrent.status, 403);
+    assert.match(wrongCurrent.body.error, /current password/i);
+    const unchanged = await User.findById(employee._id).select("+passwordHash");
+    assert.equal(await bcrypt.compare(STRONG_RESET, unchanged.passwordHash), true);
   });
 
   test("an admin resetting their own password keeps the current session only", async () => {
     const oldCookie = cookieFor(admin);
     const reset = await request(app).patch(`/api/users/${admin._id}/password`)
-      .set("Cookie", oldCookie).send({ password: STRONG_ADMIN_RESET });
+      .set("Cookie", oldCookie).send({
+        password: STRONG_ADMIN_RESET,
+        confirmPassword: STRONG_ADMIN_RESET,
+        currentPassword: "test-only-admin-password",
+      });
     assert.equal(reset.status, 200);
     const newCookie = cookieFromResponse(reset);
     assert.ok(newCookie);

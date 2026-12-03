@@ -93,13 +93,18 @@ export async function deleteAccount(id, { actorId }) {
   });
 }
 
-export async function resetAccountPassword(id, password, { actorId, bcryptCost }) {
-  const passwordHash = await bcrypt.hash(password, bcryptCost);
+export async function resetAccountPassword(id, password, currentPassword, { actorId, bcryptCost }) {
   return runAdminMembershipChange(async (session) => {
-    await assertActorIsAdmin(actorId, session);
+    const actor = await User.findById(actorId).select("+passwordHash").session(session);
+    if (!actor || actor.role !== "admin") {
+      throw new HttpError(403, "You do not have access to this action.");
+    }
+    if (!actor.passwordHash || !await bcrypt.compare(currentPassword, actor.passwordHash)) {
+      throw new HttpError(403, "Your current password is incorrect.");
+    }
     const user = await User.findById(id).session(session);
     if (!user) throw new HttpError(404, NOT_FOUND);
-    user.passwordHash = passwordHash;
+    user.passwordHash = await bcrypt.hash(password, bcryptCost);
     const currentVersion = Number.isInteger(user.sessionVersion) && user.sessionVersion >= 0
       ? user.sessionVersion
       : 0;

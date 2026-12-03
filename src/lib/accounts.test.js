@@ -80,9 +80,18 @@ describe("account API client", () => {
     assert.deepEqual(JSON.parse(update.calls[0].options.body), { role: "admin" });
 
     const reset = recorder(200, { user: employee, message: "Password updated." });
-    const resetResult = await resetAccountPasswordRequest("u1", "new-secret-pass", reset.dependencies);
+    const resetResult = await resetAccountPasswordRequest("u1", {
+      password: "new-secret-pass",
+      confirmPassword: "new-secret-pass",
+      currentPassword: "admin-current-pass",
+    }, reset.dependencies);
     assert.equal(resetResult.ok, true);
     assert.equal(reset.calls[0].url.endsWith("/api/users/u1/password"), true);
+    assert.deepEqual(JSON.parse(reset.calls[0].options.body), {
+      password: "new-secret-pass",
+      confirmPassword: "new-secret-pass",
+      currentPassword: "admin-current-pass",
+    });
     assert.equal(JSON.stringify(resetResult).includes("new-secret-pass"), false);
 
     const remove = recorder(200, { message: "Account deleted." });
@@ -124,7 +133,11 @@ describe("account management logic", () => {
     assert.match(validateAccountForm({ ...form, password: "NoSpecial1" }, "create"), /special character/);
     assert.equal(validateAccountForm({ ...form, password: "é".repeat(40) }, "create"), "Password must be 72 bytes or fewer.");
     assert.equal(validateAccountForm({ ...form, password: "" }, "edit"), "");
-    assert.equal(validateAccountForm({ ...form, password: "short" }, "password"), "Password must be at least 8 characters.");
+    const resetForm = { ...form, password: "TestOnly#Pass1", confirmPassword: "TestOnly#Pass1", currentPassword: "current-admin-pass" };
+    assert.equal(validateAccountForm(resetForm, "password"), "");
+    assert.equal(validateAccountForm({ ...resetForm, confirmPassword: "different" }, "password"), "New passwords do not match.");
+    assert.equal(validateAccountForm({ ...resetForm, currentPassword: "" }, "password"), "Enter your current password to confirm this change.");
+    assert.equal(validateAccountForm({ ...resetForm, password: "short" }, "password"), "Password must be at least 8 characters.");
   });
 
   test("builds create payloads and sends only changed fields on update", () => {

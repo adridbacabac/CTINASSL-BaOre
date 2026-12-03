@@ -31,7 +31,7 @@
 - Batch / lot codes use the product SKU, then OPEN, then two digits (`LIP-001-OPEN-01`). Sales and adjustments name the batch; legacy stock with no batch stays untracked. Expiry dates run from 2025 to 2050 |
 - Activity history with product name and SKU snapshots, searchable by product, SKU, type, or note
 - Team account management (Admin): create, edit, reset password, delete
-- Audit log (Admin): append-only records for product, account, and stock movement actions
+- Audit log (Admin): append-only records for product and account actions
 - Stock bands: Out of stock (`0`), Low stock (at or below that SKU's reorder point), In stock (above it)
 - Inventory limits: quantity and per-SKU reorder point **0–99,999**, price **₱0–₱10,000.00**, SKU `PREFIX-123` matched to category, brand locked to Ba'Oré, movement note ≤ **500** characters
 
@@ -103,6 +103,7 @@ API health check: `http://127.0.0.1:5000/api/health`
 | File | Contents |
 |---|---|
 | [SETUP.md](SETUP.md) | Local install, MongoDB `rs0`, env, seed, run |
+| [docs/PROJECT_PRESENTATION_GUIDE.md](docs/PROJECT_PRESENTATION_GUIDE.md) | Project architecture, CRUD map, database, connectivity, security, testing, and presentation Q&A |
 | [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | ERD, collections, cardinality, and index reference |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Product and architecture decisions |
 | [docs/backend/AUTH.md](docs/backend/AUTH.md) | Auth API |

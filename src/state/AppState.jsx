@@ -337,7 +337,7 @@ export function AppStateProvider({ children }) {
 
   function openResetPassword(account) {
     if (!isAdmin) return;
-    setAccountForm({ ...accountFormFor(account), password: "" });
+    setAccountForm({ ...accountFormFor(account), password: "", confirmPassword: "", currentPassword: "" });
     setAccountFieldErrors({});
     setAccountModal({ mode: "password", account });
   }
@@ -372,7 +372,11 @@ export function AppStateProvider({ children }) {
       request = () => updateAccountRequest(account.id, changes);
       success = "Account updated.";
     } else {
-      request = () => resetAccountPasswordRequest(account.id, accountForm.password);
+      request = () => resetAccountPasswordRequest(account.id, {
+        password: accountForm.password,
+        confirmPassword: accountForm.confirmPassword,
+        currentPassword: accountForm.currentPassword,
+      });
       success = `Password reset. ${account.name} was signed out of other sessions.`;
     }
 

@@ -26,6 +26,8 @@ export function accountFormFor(account) {
     email: account.email,
     username: account.username,
     password: "",
+    confirmPassword: "",
+    currentPassword: "",
     role: account.role === "admin" ? "admin" : "user",
   };
 }
@@ -34,7 +36,12 @@ export function validateAccountFields(form, mode) {
   const errors = {};
   if (mode === "password") {
     const problem = passwordProblem(form.password);
-    if (problem) errors.password = problem;
+    if (problem) {
+      errors.password = problem;
+    } else if (form.password !== form.confirmPassword) {
+      errors.confirmPassword = "New passwords do not match.";
+    }
+    if (!form.currentPassword) errors.currentPassword = "Enter your current password to confirm this change.";
     return errors;
   }
 

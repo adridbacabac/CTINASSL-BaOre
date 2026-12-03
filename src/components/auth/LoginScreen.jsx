@@ -5,9 +5,17 @@ import { Toast } from "../layout/Toast";
 
 export function LoginScreen({ username, setUsername, password, setPassword, loginError, setLoginError, loginPending, handleLogin, toast }) {
   return (
-      <div className="auth-shell">
-        <div className="auth-panel auth-panel-solo">
-          <section className="auth-card">
+    <main className="auth-shell auth-login-shell">
+      <div className="auth-login-panel">
+        <section className="auth-brand-panel" aria-label="Ba'Oré Cosmetics">
+          <div className="auth-brand-copy">
+            <div className="showcase-kicker"><span /> BA'ORÉ COSMETICS <span /></div>
+            <h1 className="showcase-wordmark auth-brand-wordmark">BA'ORÉ</h1>
+            <p>Beauty, bottled.</p>
+          </div>
+        </section>
+        <section className="auth-login-side" aria-label="Sign in to your account">
+          <div className="auth-card">
             <form className="auth-form" onSubmit={handleLogin}>
               <div className="eyebrow"><Sparkles size={12} /> Store sign in</div>
               <h2>Welcome back</h2>
@@ -37,9 +45,10 @@ export function LoginScreen({ username, setUsername, password, setPassword, logi
                 {loginPending ? "Signing in" : "Sign in"} {!loginPending && <ChevronRight size={16} />}
               </button>
             </form>
-          </section>
-        </div>
-        <Toast toast={toast} />
+          </div>
+        </section>
       </div>
+      <Toast toast={toast} />
+    </main>
   );
 }

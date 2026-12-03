@@ -28,7 +28,7 @@ export function DashboardPage({ isAdmin, productSummary, summaryStatus, summaryE
         )}
         {productsView !== "loading" && productsView !== "error" && (
         <>
-        <section className={`stats-grid ${isAdmin ? "cols-5" : "cols-3"}`}>
+        <section className="stats-grid cols-5">
           <article className="stat-card">
             <div className="stat-label">Total products <span className="icon-box lavender"><Package size={18} /></span></div>
             <div className="stat-value">{productSummary.productCount}</div>
@@ -44,20 +44,16 @@ export function DashboardPage({ isAdmin, productSummary, summaryStatus, summaryE
             <div className="stat-value">{productSummary.lowStockCount}</div>
             <div className="stat-foot">Products need a restock</div>
           </article>
-          {isAdmin && (
           <article className="stat-card">
             <div className="stat-label">Out of stock <span className="icon-box rose"><PackageX size={18} /></span></div>
             <div className="stat-value">{productSummary.outOfStockCount}</div>
             <div className="stat-foot">None left on the shelf</div>
           </article>
-          )}
-          {isAdmin && (
           <article className="stat-card">
             <div className="stat-label">Retail value <span className="icon-box lilac"><CircleDollarSign size={18} /></span></div>
             <div className="stat-value money-value">{money(productSummary.inventoryValue)}</div>
             <div className="stat-foot">Total value at selling price</div>
           </article>
-          )}
         </section>
 
         <section className="dashboard-grid">
