@@ -20,6 +20,7 @@ import {
 } from "../validation/fieldRules.js";
 import { paginationFor } from "../http/pagination.js";
 import { runTransaction } from "./transaction.js";
+import { removeProductImage, storeProductImage } from "./productImages.js";
 
 const NOT_FOUND = "Product not found.";
 const DUPLICATE_SKU = "That SKU is already in use.";
@@ -44,6 +45,7 @@ export function productProfile(product) {
     sku: product.sku,
     brand: product.brand,
     shade: product.shade,
+    imageUrl: product.imageUrl ?? null,
     quantity: product.quantity,
     reorderPoint,
     batches,
@@ -197,7 +199,7 @@ export async function getProduct(id) {
   return productProfile(product);
 }
 
-export async function createProduct(input, { actorId }) {
+export async function createProduct(input, { actorId, imageFile }) {
   if (input.quantity > MAX_PRODUCT_QUANTITY) {
     throw new HttpError(400, `Quantity must be at most ${MAX_PRODUCT_QUANTITY}.`);
   }
@@ -220,32 +222,44 @@ export async function createProduct(input, { actorId }) {
   const record = {
     ...productInput,
     brand: PRODUCT_BRAND,
+    imageUrl: imageFile ? await storeProductImage(imageFile) : null,
     ...(openingBatch ? { batches: [openingBatch] } : {}),
   };
-  return rethrowDuplicate(() => runTransaction(async (session) => {
-    await assertSkuAvailable(record.sku, null, session);
-    const [product] = await Product.create([record], { session, ordered: true });
-    if (product.quantity > 0) {
-      await StockMovement.create([{
-        productId: product._id,
-        userId: actorId,
-        type: "restock",
-        quantity: product.quantity,
-        note: OPENING_STOCK_NOTE,
-        quantityBefore: 0,
-        quantityAfter: product.quantity,
-        productName: product.name,
-        sku: product.sku,
-        batchAllocations: openingBatch
-          ? [{ batchCode: openingBatch.batchCode, expiryDate: openingBatch.expiryDate, quantity: openingBatch.quantity }]
-          : [],
-      }], { session, ordered: true });
+  try {
+    return await rethrowDuplicate(() => runTransaction(async (session) => {
+      await assertSkuAvailable(record.sku, null, session);
+      const [product] = await Product.create([record], { session, ordered: true });
+      if (product.quantity > 0) {
+        await StockMovement.create([{
+          productId: product._id,
+          userId: actorId,
+          type: "restock",
+          quantity: product.quantity,
+          note: OPENING_STOCK_NOTE,
+          quantityBefore: 0,
+          quantityAfter: product.quantity,
+          productName: product.name,
+          sku: product.sku,
+          batchAllocations: openingBatch
+            ? [{ batchCode: openingBatch.batchCode, expiryDate: openingBatch.expiryDate, quantity: openingBatch.quantity }]
+            : [],
+        }], { session, ordered: true });
+      }
+      return productProfile(product);
+    }));
+  } catch (error) {
+    if (record.imageUrl) {
+      try {
+        await removeProductImage(record.imageUrl);
+      } catch (cleanupError) {
+        console.error(`Could not remove failed product image ${record.imageUrl}: ${cleanupError.message}`);
+      }
     }
-    return productProfile(product);
-  }));
+    throw error;
+  }
 }
 
-export async function updateProduct(id, changes) {
+export async function updateProduct(id, changes, { imageFile } = {}) {
   if (changes && Object.hasOwn(changes, "quantity")) {
     throw new HttpError(400, QUANTITY_EDIT_MESSAGE);
   }
@@ -269,17 +283,39 @@ export async function updateProduct(id, changes) {
 
     const $set = { ...changes };
     if (Object.hasOwn($set, "brand")) $set.brand = PRODUCT_BRAND;
+    const previousImageUrl = existing.imageUrl;
+    const nextImageUrl = imageFile ? await storeProductImage(imageFile) : null;
+    if (nextImageUrl) $set.imageUrl = nextImageUrl;
 
-    const product = await Product.findOneAndUpdate(
-      { _id: id, archivedAt: null },
-      { $set },
-      { new: true, runValidators: true },
-    );
-    if (!product) {
-      const latest = await Product.findById(id);
-      if (!latest) throw new HttpError(404, NOT_FOUND);
-      if (latest.archivedAt) throw new HttpError(409, ARCHIVED_PRODUCT);
-      throw new HttpError(404, NOT_FOUND);
+    let product;
+    try {
+      product = await Product.findOneAndUpdate(
+        { _id: id, archivedAt: null },
+        { $set },
+        { new: true, runValidators: true },
+      );
+      if (!product) {
+        const latest = await Product.findById(id);
+        if (!latest) throw new HttpError(404, NOT_FOUND);
+        if (latest.archivedAt) throw new HttpError(409, ARCHIVED_PRODUCT);
+        throw new HttpError(404, NOT_FOUND);
+      }
+    } catch (error) {
+      if (nextImageUrl) {
+        try {
+          await removeProductImage(nextImageUrl);
+        } catch (cleanupError) {
+          console.error(`Could not remove failed product image ${nextImageUrl}: ${cleanupError.message}`);
+        }
+      }
+      throw error;
+    }
+    if (nextImageUrl && previousImageUrl) {
+      try {
+        await removeProductImage(previousImageUrl);
+      } catch (cleanupError) {
+        console.error(`Could not remove replaced product image ${previousImageUrl}: ${cleanupError.message}`);
+      }
     }
     return productProfile(product);
   });

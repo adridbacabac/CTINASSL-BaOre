@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  apiAssetUrl,
   archiveProductRequest,
   createProductRequest,
   listAllProductsRequest,
@@ -68,7 +69,7 @@ function recorder(status, payload) {
     dependencies: {
       env: {},
       fetchImpl: async (url, options) => {
-        calls.push({ url, method: options.method, body: options.body, credentials: options.credentials });
+        calls.push({ url, method: options.method, body: options.body, credentials: options.credentials, headers: options.headers });
         return jsonResponse(status, payload);
       },
     },
@@ -160,6 +161,20 @@ describe("product and movement API client", () => {
       reorderPoint: 5,
     });
 
+    test("uploads product images as multipart without overriding the browser content type", async () => {
+      const imageFile = new Blob([Buffer.from("png-image")], { type: "image/png" });
+      const imageUrl = "/uploads/products/123e4567-e89b-12d3-a456-426614174000.png";
+      const upload = recorder(201, { product: { ...lipstick, imageUrl } });
+      const created = await createProductRequest({ ...createProductPayload(form), imageFile }, upload.dependencies);
+      assert.equal(created.ok, true);
+      assert.equal(created.product.imageUrl, imageUrl);
+      assert.equal(upload.calls[0].body instanceof FormData, true);
+      assert.deepEqual(JSON.parse(upload.calls[0].body.get("product")), createProductPayload(form));
+      assert.equal(upload.calls[0].body.get("image").type, "image/png");
+      assert.equal(upload.calls[0].headers, undefined);
+      assert.equal(apiAssetUrl(imageUrl), `http://127.0.0.1:5000${imageUrl}`);
+    });
+
     const changes = updateProductPayload({ ...form, name: "Glow Serum", quantity: "999", price: "399" }, lipstick);
     assert.equal(Object.hasOwn(changes, "quantity"), false);
     const update = recorder(200, { product: { ...lipstick, name: "Glow Serum", price: 399 } });
@@ -168,6 +183,16 @@ describe("product and movement API client", () => {
     assert.equal(update.calls[0].method, "PATCH");
     assert.equal(update.calls[0].url.endsWith(`/api/products/${lipstick.id}`), true);
     assert.equal(update.calls[0].body.includes("quantity"), false);
+
+    const replacementImage = new Blob([Buffer.from("replacement")], { type: "image/png" });
+    const replacementUrl = "/uploads/products/223e4567-e89b-12d3-a456-426614174000.png";
+    const imageUpdate = recorder(200, { product: { ...lipstick, imageUrl: replacementUrl } });
+    const imageUpdated = await updateProductRequest(lipstick.id, { imageFile: replacementImage }, imageUpdate.dependencies);
+    assert.equal(imageUpdated.product.imageUrl, replacementUrl);
+    assert.equal(imageUpdate.calls[0].body instanceof FormData, true);
+    assert.deepEqual(JSON.parse(imageUpdate.calls[0].body.get("product")), {});
+    assert.equal(imageUpdate.calls[0].body.get("image").type, "image/png");
+
     const emptyOpening = createProductPayload({ ...form, quantity: "0", batchCode: "", expiryDate: "" });
     assert.equal(Object.hasOwn(emptyOpening, "batchCode"), false);
     assert.equal(Object.hasOwn(emptyOpening, "expiryDate"), false);
@@ -288,6 +313,9 @@ describe("inventory form and state rules", () => {
     assert.match(productFormError({ ...form, price: "-1" }, "create"), /0\.00|10,000/);
     assert.match(productFormError({ ...form, price: "10000.01" }, "create"), /10,000/);
     assert.equal(productFormError({ ...form, price: "10000" }, "create"), "");
+    assert.equal(productFormError({ ...form, imageFile: { type: "image/png", size: 1024 } }, "create"), "");
+    assert.match(productFormError({ ...form, imageFile: { type: "image/svg+xml", size: 1024 } }, "create"), /JPEG, PNG, or WebP/);
+    assert.match(productFormError({ ...form, imageFile: { type: "image/png", size: 4 * 1024 * 1024 } }, "create"), /3 MB or smaller/);
     assert.equal(productFormError({ ...form, quantity: "1.5" }, "create"), "Opening quantity must be a whole number of 0 or more.");
     assert.match(productFormError({ ...form, quantity: "100000" }, "create"), /at most/);
     assert.equal(productFormError({ ...form, quantity: "" }, "edit"), "");
@@ -347,6 +375,8 @@ describe("inventory form and state rules", () => {
     assert.equal(edited, null);
     const changedReorderPoint = updateProductPayload({ ...editForm, reorderPoint: "25" }, lipstick);
     assert.deepEqual(changedReorderPoint, { reorderPoint: 25 });
+    const imageFile = new Blob([Buffer.from("image")], { type: "image/png" });
+    assert.deepEqual(updateProductPayload({ ...editForm, imageFile }, lipstick), { imageFile });
     const next = applyMovement([lipstick], { productId: lipstick.id, quantityAfter: 26 });
     assert.equal(next[0].quantity, 26);
     assert.equal(next[0].id, lipstick.id);
@@ -587,6 +617,9 @@ describe("shade and shelf helpers", () => {
 describe("reorder point API compatibility", () => {
   test("defaults missing legacy values and rejects invalid configured values", () => {
     assert.equal(normalizeProduct({ ...lipstick, reorderPoint: undefined }).reorderPoint, 5);
+    assert.equal(normalizeProduct({ ...lipstick, imageUrl: undefined }).imageUrl, null);
+    assert.equal(normalizeProduct({ ...lipstick, imageUrl: "/uploads/products/123e4567-e89b-12d3-a456-426614174000.png" }).imageUrl, "/uploads/products/123e4567-e89b-12d3-a456-426614174000.png");
+    assert.equal(normalizeProduct({ ...lipstick, imageUrl: "https://example.com/image.png" }), null);
     assert.equal(normalizeProduct({ ...lipstick, reorderPoint: 10 }).reorderPoint, 10);
     assert.equal(normalizeProduct({ ...lipstick, reorderPoint: -1 }), null);
     assert.equal(normalizeProduct({ ...lipstick, reorderPoint: 1.5 }), null);

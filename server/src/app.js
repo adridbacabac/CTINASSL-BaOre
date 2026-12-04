@@ -1,6 +1,7 @@
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
+import { PRODUCT_IMAGE_DIRECTORY } from "./services/productImages.js";
 import { errorHandler } from "./http/errors.js";
 import { createAuthRouter } from "./routes/auth.routes.js";
 import healthRoutes from "./routes/health.routes.js";
@@ -15,6 +16,14 @@ export function createApp(env) {
   app.locals.environment = env.nodeEnv;
 
   app.use(helmet());
+  app.use("/uploads/products", express.static(PRODUCT_IMAGE_DIRECTORY, {
+    dotfiles: "deny",
+    index: false,
+    maxAge: "1d",
+    setHeaders(response) {
+      response.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    },
+  }));
   app.use(cors({
     origin(requestOrigin, callback) {
       if (requestOrigin && requestOrigin === env.clientOrigin) {

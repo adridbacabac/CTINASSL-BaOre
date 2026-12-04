@@ -2,15 +2,18 @@ import React from "react";
 import { Sparkles, X } from "lucide-react";
 import {
   DEFAULT_REORDER_POINT,
+  MAX_PRODUCT_IMAGE_BYTES,
   MAX_EXPIRY_DATE,
   MAX_PRODUCT_PRICE,
   MAX_PRODUCT_QUANTITY,
   MIN_EXPIRY_DATE,
   PRODUCT_BRAND,
   PRODUCT_NAME_MAX,
+  PRODUCT_IMAGE_TYPES,
   SHADE_MAX,
   SKU_LIMIT,
 } from "../../lib/constants";
+import { apiAssetUrl } from "../../lib/api";
 import { batchCodeExample, skuPrefixForCategory } from "../../lib/validation";
 
 function FieldError({ message }) {
@@ -22,7 +25,6 @@ export function ProductModal({
   setProductModal,
   editId,
   shadeFamily,
-  nameSuggestions = [],
   form,
   setForm,
   categories,
@@ -33,6 +35,15 @@ export function ProductModal({
   const skuHint = skuPrefixForCategory(form.category) || "FAC";
   const title = editId ? "Edit product" : shadeFamily ? `Add a shade of ${shadeFamily}` : "Add a new product";
   const needsOpeningBatch = !editId && Number(form.quantity) > 0;
+  const selectedImagePreview = React.useMemo(
+    () => form.imageFile ? URL.createObjectURL(form.imageFile) : "",
+    [form.imageFile],
+  );
+  const imagePreview = selectedImagePreview || (form.imageUrl ? apiAssetUrl(form.imageUrl) : "");
+
+  React.useEffect(() => () => {
+    if (selectedImagePreview) URL.revokeObjectURL(selectedImagePreview);
+  }, [selectedImagePreview]);
 
   React.useEffect(() => {
     if (!productModal) return undefined;
@@ -45,7 +56,7 @@ export function ProductModal({
   }, [productModal, productPending, setProductModal]);
 
   return productModal && (
-        <div className="modal-shade" onMouseDown={(e) => {
+        <div className="modal-shade product-modal-shade" onMouseDown={(e) => {
           if (e.target === e.currentTarget) setProductModal(false);
         }}>
           <div className="product-modal" role="dialog" aria-modal="true" aria-label={title}>
@@ -63,18 +74,41 @@ export function ProductModal({
                 <input
                   value={form.name}
                   maxLength={PRODUCT_NAME_MAX}
-                  list="product-name-options"
                   aria-invalid={Boolean(fieldErrors.name)}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   placeholder="e.g. Rose Glow Lip Tint"
                 />
-                <datalist id="product-name-options">
-                  {nameSuggestions.map((name) => <option key={name} value={name} />)}
-                </datalist>
                 {shadeFamily
-                  ? <span className="field-hint">Keep the name identical so this shade groups with {shadeFamily}.</span>
-                  : nameSuggestions.length > 0 && <span className="field-hint">Start typing to reuse an existing product name and add another shade.</span>}
+                  && <span className="field-hint">Keep the name identical so this shade groups with {shadeFamily}.</span>}
                 <FieldError message={fieldErrors.name} />
+              </label>
+              <label className="product-image-upload">
+                {editId ? "Change product image (optional)" : "Product image (optional)"}
+                <input
+                  type="file"
+                  accept={PRODUCT_IMAGE_TYPES.join(",")}
+                  aria-invalid={Boolean(fieldErrors.imageFile)}
+                  onChange={(event) => {
+                    const imageFile = event.target.files?.[0] ?? null;
+                    event.currentTarget.value = "";
+                    setForm({ ...form, imageFile });
+                  }}
+                />
+                <span className="field-hint">
+                  {editId
+                    ? "Choose a new image to replace the current one. Leave blank to keep it."
+                    : `JPEG, PNG, or WebP; up to ${MAX_PRODUCT_IMAGE_BYTES / (1024 * 1024)} MB.`}
+                </span>
+                {imagePreview && (
+                  <span className="product-image-preview">
+                    <img src={imagePreview} alt={form.imageFile ? "Selected product image preview" : "Current product image"} />
+                    {form.imageFile && (
+                      <button type="button" className="secondary-btn" onClick={() => setForm({ ...form, imageFile: null })}>Clear selection</button>
+                    )}
+                  </span>
+                )}
+                {!imagePreview && editId && <span className="field-hint">No image uploaded yet.</span>}
+                <FieldError message={fieldErrors.imageFile} />
               </label>
               <div className="form-grid">
                 <label>

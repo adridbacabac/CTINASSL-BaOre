@@ -8,6 +8,7 @@ import { AUTH_COOKIE_NAME, signAuthToken } from "../src/auth/session.js";
 import { Product } from "../src/models/Product.js";
 import { StockMovement } from "../src/models/StockMovement.js";
 import { User } from "../src/models/User.js";
+import { removeProductImage } from "../src/services/productImages.js";
 
 const testUri = "mongodb://127.0.0.1:27017/baore_cosmetics_test?replicaSet=rs0";
 if (new URL(testUri).pathname.replace(/^\//, "") !== "baore_cosmetics_test") {
@@ -31,7 +32,7 @@ let lipstick;
 let blush;
 
 const PRODUCT_FIELDS = [
-  "archivedAt", "batches", "brand", "category", "createdAt", "id", "isArchived", "name", "price", "quantity", "reorderPoint", "shade", "sku", "stockStatus", "updatedAt",
+  "archivedAt", "batches", "brand", "category", "createdAt", "id", "imageUrl", "isArchived", "name", "price", "quantity", "reorderPoint", "shade", "sku", "stockStatus", "updatedAt",
 ].sort();
 
 const newProduct = {
@@ -357,7 +358,7 @@ describe("product API", { concurrency: 1 }, () => {
   describe("creation", () => {
     test("admin creates a product with normalized fields and an opening stock movement", async () => {
       const response = await request(app).post("/api/products").set("Cookie", cookieFor(admin)).send(newProduct);
-      assert.equal(response.status, 201);
+      assert.equal(response.status, 201, JSON.stringify(response.body));
       const { product } = response.body;
       assert.equal(product.name, "Glow Serum");
       assert.equal(product.sku, "SKN-100");
@@ -386,6 +387,50 @@ describe("product API", { concurrency: 1 }, () => {
       assert.equal(movement.sku, "SKN-100");
       assert.equal(String(movement.userId), String(admin._id));
       assert.equal(movement.direction, undefined);
+    });
+
+    test("uploads a validated product image and serves it to inventory clients", async () => {
+      const image = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXioAAAAASUVORK5CYII=",
+        "base64",
+      );
+      let imageUrl;
+      try {
+        const response = await request(app).post("/api/products")
+          .set("Cookie", cookieFor(admin))
+          .field("product", JSON.stringify({ ...newProduct, sku: "SKN-103", batchCode: "SKN-103-OPEN-01" }))
+          .attach("image", image, { filename: "serum.png", contentType: "image/png" });
+        assert.equal(response.status, 201, JSON.stringify(response.body));
+        imageUrl = response.body.product.imageUrl;
+        assert.match(imageUrl, /^\/uploads\/products\/[a-f0-9-]+\.png$/);
+
+        const served = await request(app).get(imageUrl);
+        assert.equal(served.status, 200);
+        assert.match(served.headers["content-type"], /image\/png/);
+        assert.equal(served.headers["cross-origin-resource-policy"], "cross-origin");
+        assert.deepEqual(served.body, image);
+
+        const replacement = await request(app).patch(`/api/products/${response.body.product.id}`)
+          .set("Cookie", cookieFor(admin))
+          .field("product", JSON.stringify({}))
+          .attach("image", image, { filename: "replacement.png", contentType: "image/png" });
+        assert.equal(replacement.status, 200, JSON.stringify(replacement.body));
+        assert.notEqual(replacement.body.product.imageUrl, imageUrl);
+        assert.equal((await request(app).get(imageUrl)).status, 404);
+        imageUrl = replacement.body.product.imageUrl;
+        const replacementServed = await request(app).get(imageUrl);
+        assert.equal(replacementServed.status, 200);
+        assert.deepEqual(replacementServed.body, image);
+
+        const invalid = await request(app).post("/api/products")
+          .set("Cookie", cookieFor(admin))
+          .field("product", JSON.stringify({ ...newProduct, sku: "SKN-104", batchCode: "SKN-104-OPEN-01" }))
+          .attach("image", Buffer.from("not an image"), { filename: "fake.png", contentType: "image/png" });
+        assert.equal(invalid.status, 415);
+        assert.equal(await Product.countDocuments({ sku: "SKN-104" }), 0);
+      } finally {
+        if (imageUrl) await removeProductImage(imageUrl);
+      }
     });
 
     test("locks brand to Ba'Oré and skips the movement for zero or omitted quantity", async () => {

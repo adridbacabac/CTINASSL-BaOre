@@ -124,7 +124,7 @@ const updateSchema = z.strictObject({
   shade: shadeSchema.optional(),
   reorderPoint: reorderPointSchema.optional(),
   price: priceSchema.optional(),
-}).refine((value) => Object.keys(value).length > 0, "Send at least one field to update.");
+});
 
 const listQuerySchema = z.strictObject({
   search: z.string({ error: "Search must be text." }).trim().max(100, "Search must be 100 characters or fewer.").optional(),
@@ -146,6 +146,18 @@ function rejectQuantityEdit(body) {
   }
 }
 
+function productRequestBody(req) {
+  if (!req.is("multipart/form-data")) return req.body;
+  if (typeof req.body?.product !== "string") {
+    throw new HttpError(400, "Invalid product details.");
+  }
+  try {
+    return JSON.parse(req.body.product);
+  } catch {
+    throw new HttpError(400, "Invalid product details.");
+  }
+}
+
 export const productsController = {
   async list(req, res) {
     const query = parseBody(listQuerySchema, req.query);
@@ -164,10 +176,10 @@ export const productsController = {
   },
 
   async create(req, res) {
-    const input = parseBody(createSchema, req.body);
+    const input = parseBody(createSchema, productRequestBody(req));
     const product = await createProduct(
       { ...input, brand: PRODUCT_BRAND },
-      { actorId: req.user.id },
+      { actorId: req.user.id, imageFile: req.file },
     );
     await recordAuditById(req.user.id, {
       action: "product_created",
@@ -181,13 +193,17 @@ export const productsController = {
 
   async update(req, res) {
     const id = productId(req);
-    rejectQuantityEdit(req.body);
-    const changes = parseBody(updateSchema, req.body);
+    const body = productRequestBody(req);
+    rejectQuantityEdit(body);
+    const changes = parseBody(updateSchema, body);
+    if (Object.keys(changes).length === 0 && !req.file) {
+      throw new HttpError(400, "Send at least one field to update.");
+    }
     if (Object.hasOwn(changes, "brand")) {
       if (!isLockedBrand(changes.brand)) throw new HttpError(400, BRAND_MESSAGE);
       changes.brand = PRODUCT_BRAND;
     }
-    const product = await updateProduct(id, changes);
+    const product = await updateProduct(id, changes, { imageFile: req.file });
     await recordAuditById(req.user.id, {
       action: "product_updated",
       entityType: "product",

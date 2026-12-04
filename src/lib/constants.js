@@ -20,12 +20,15 @@ export const emptyProduct = {
   expiryDate: "",
   brand: PRODUCT_BRAND,
   shade: "",
+  imageFile: null,
 };
 export const emptyAccount = { name: "", email: "", username: "", password: "", role: "user" };
 
 /** Keep in sync with server/src/models/constants.js */
 export const MAX_PRODUCT_QUANTITY = 99_999;
 export const MAX_PRODUCT_PRICE = 10_000;
+export const MAX_PRODUCT_IMAGE_BYTES = 3 * 1024 * 1024;
+export const PRODUCT_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 export const MAX_MOVEMENT_QUANTITY = 99_999;
 export const MAX_MOVEMENT_NOTE = 500;
 export const PRODUCT_NAME_MAX = 120;

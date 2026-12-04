@@ -129,10 +129,6 @@ function AppShell() {
   } = useAppState();
 
   const activePage = pathname.replace(/^\//, "").split("/")[0] || "dashboard";
-  const nameSuggestions = React.useMemo(
-    () => [...new Set(items.map((item) => item.name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
-    [items],
-  );
   const navItems = [
     { name: "Dashboard", id: "dashboard", icon: LayoutDashboard },
     { name: isAdmin ? "Inventory" : "Floor stock", id: "inventory", icon: Package },
@@ -171,7 +167,6 @@ function AppShell() {
         setProductModal={setProductModal}
         editId={editId}
         shadeFamily={shadeFamily}
-        nameSuggestions={nameSuggestions}
         form={form}
         setForm={setForm}
         categories={categories}

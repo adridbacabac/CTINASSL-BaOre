@@ -1,6 +1,6 @@
 import React from "react";
 import { AlertCircle, ClipboardList, Plus, RefreshCw, Sparkles, X } from "lucide-react";
-import { listArchivedProductsRequest, listProductsRequest } from "../../lib/api";
+import { apiAssetUrl, listArchivedProductsRequest, listProductsRequest } from "../../lib/api";
 import { DEFAULT_PAGE_SIZE } from "../../lib/constants";
 import { PaginationControls } from "../layout/PaginationControls";
 
@@ -88,6 +88,14 @@ export function ProductDetailModal({ product, isAdmin, productPending, money, st
           </div>
           <button type="button" className="close-btn" onClick={onClose} aria-label="Close product details"><X size={18} /></button>
         </div>
+
+        {product.imageUrl && (
+          <img
+            className="product-detail-image"
+            src={apiAssetUrl(product.imageUrl)}
+            alt={`${product.name} product`}
+          />
+        )}
 
         <div className="detail-grid">
           <div><span>Brand</span><b>{product.brand || "—"}</b></div>

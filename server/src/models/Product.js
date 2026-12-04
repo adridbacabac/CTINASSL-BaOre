@@ -91,6 +91,15 @@ const productSchema = new mongoose.Schema(
         message: `Shade / color must include at least 3 letters and be ${SHADE_MAX} characters or fewer.`,
       },
     },
+    imageUrl: {
+      type: String,
+      default: null,
+      maxlength: 100,
+      validate: {
+        validator: (value) => value === null || /^\/uploads\/products\/[a-f0-9-]+\.(?:jpg|png|webp)$/.test(value),
+        message: "Product image path is invalid.",
+      },
+    },
     quantity: {
       type: Number,
       required: true,

@@ -8,6 +8,10 @@ export function apiBaseUrl(env = import.meta.env ?? {}) {
   return (configured || DEFAULT_API_BASE_URL).replace(/\/$/, "");
 }
 
+export function apiAssetUrl(path, env) {
+  return new URL(path, `${apiBaseUrl(env)}/`).toString();
+}
+
 export function normalizeUser(user) {
   if (!user || typeof user !== "object") return null;
   if (typeof user.id !== "string" || (user.role !== "admin" && user.role !== "user")) return null;
@@ -39,12 +43,13 @@ function safeMessage(status, payload, fallback) {
 export async function requestJson(path, { method = "GET", body } = {}, dependencies = {}) {
   const fetchImpl = dependencies.fetchImpl ?? fetch;
   const baseUrl = apiBaseUrl(dependencies.env);
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   try {
     const response = await fetchImpl(`${baseUrl}${path}`, {
       method,
       credentials: "include",
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined || isFormData ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
     });
     let payload = null;
     try {
@@ -170,10 +175,24 @@ async function singleProductRequest(path, options, dependencies) {
 }
 
 export function createProductRequest(input, dependencies) {
+  if (input?.imageFile) {
+    const { imageFile, ...product } = input;
+    const body = new FormData();
+    body.append("product", JSON.stringify(product));
+    body.append("image", imageFile, imageFile.name || "product-image");
+    return singleProductRequest("/api/products", { method: "POST", body }, dependencies);
+  }
   return singleProductRequest("/api/products", { method: "POST", body: input }, dependencies);
 }
 
 export function updateProductRequest(id, changes, dependencies) {
+  if (changes?.imageFile) {
+    const { imageFile, ...product } = changes;
+    const body = new FormData();
+    body.append("product", JSON.stringify(product));
+    body.append("image", imageFile, imageFile.name || "product-image");
+    return singleProductRequest(productPath(id), { method: "PATCH", body }, dependencies);
+  }
   return singleProductRequest(productPath(id), { method: "PATCH", body: changes }, dependencies);
 }
 

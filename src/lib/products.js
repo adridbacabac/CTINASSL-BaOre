@@ -4,6 +4,8 @@ import {
   MAX_MOVEMENT_QUANTITY,
   MAX_PRODUCT_PRICE,
   MAX_PRODUCT_QUANTITY,
+  MAX_PRODUCT_IMAGE_BYTES,
+  PRODUCT_IMAGE_TYPES,
   MAX_EXPIRY_YEAR,
   MIN_EXPIRY_YEAR,
   DEFAULT_REORDER_POINT,
@@ -57,6 +59,8 @@ export function normalizeProduct(product) {
   const reorderPoint = product.reorderPoint === undefined ? DEFAULT_REORDER_POINT : product.reorderPoint;
   if (!Number.isInteger(reorderPoint) || reorderPoint < 0 || reorderPoint > MAX_PRODUCT_QUANTITY) return null;
   if (typeof product.price !== "number" || !hasAtMostTwoDecimalPlaces(product.price) || product.price > MAX_PRODUCT_PRICE) return null;
+  const imageUrl = product.imageUrl === undefined ? null : product.imageUrl;
+  if (imageUrl !== null && (typeof imageUrl !== "string" || !/^\/uploads\/products\/[a-f0-9-]+\.(?:jpg|png|webp)$/.test(imageUrl))) return null;
   const batches = product.batches === undefined ? [] : product.batches;
   if (!Array.isArray(batches) || batches.some((batch) => (
     !batch || typeof batch.batchCode !== "string" || !batch.batchCode.trim()
@@ -70,6 +74,7 @@ export function normalizeProduct(product) {
     sku: product.sku,
     brand: typeof product.brand === "string" ? product.brand : "",
     shade: typeof product.shade === "string" ? product.shade : "",
+    imageUrl,
     quantity: product.quantity,
     reorderPoint,
     batches: batches.map((batch) => ({
@@ -308,6 +313,14 @@ export function validateProductFields(form, mode) {
   if (!shade) errors.shade = "Shade / color is required.";
   else if (shade.length > SHADE_MAX || !hasMinLetters(shade, 3)) errors.shade = SHADE_MESSAGE;
 
+  if (form.imageFile) {
+    if (!PRODUCT_IMAGE_TYPES.includes(form.imageFile.type)) {
+      errors.imageFile = "Choose a JPEG, PNG, or WebP image.";
+    } else if (form.imageFile.size > MAX_PRODUCT_IMAGE_BYTES) {
+      errors.imageFile = "Product images must be 3 MB or smaller.";
+    }
+  }
+
   if (form.reorderPoint === "" || !Number.isInteger(reorderPoint) || reorderPoint < 0 || reorderPoint > MAX_PRODUCT_QUANTITY) {
     errors.reorderPoint = `Reorder point must be a whole number from 0 to ${MAX_PRODUCT_QUANTITY.toLocaleString("en-US")}.`;
   }
@@ -353,6 +366,7 @@ export function createProductPayload(form) {
     payload.batchCode = String(form.batchCode ?? "").trim();
     payload.expiryDate = form.expiryDate;
   }
+  if (form.imageFile) payload.imageFile = form.imageFile;
   return payload;
 }
 
@@ -369,6 +383,7 @@ export function updateProductPayload(form, product) {
   if (shade !== (product.shade || "")) changes.shade = shade;
   if (reorderPoint !== product.reorderPoint) changes.reorderPoint = reorderPoint;
   if (price !== product.price) changes.price = price;
+  if (form.imageFile) changes.imageFile = form.imageFile;
   return Object.keys(changes).length ? changes : null;
 }
 

@@ -652,6 +652,8 @@ export function AppStateProvider({ children }) {
       price: String(item.price),
       brand: PRODUCT_BRAND,
       shade: item.shade || "",
+      imageUrl: item.imageUrl,
+      imageFile: null,
     });
     setProductFieldErrors({});
     setProductModal(true);

@@ -22,8 +22,8 @@ All responses are JSON. Errors use `{ "error": "..." }`.
 | `GET /api/products` | Optional `search`, `category`, `stockStatus`, `expiry`, `archived`, `page`, `pageSize` | `200` `{ "products": [product, ...], "pagination": { ... } }`, newest first |
 | `GET /api/products/summary` | None | `200` `{ "summary": { ... } }` with active-catalogue totals and dashboard data |
 | `GET /api/products/:id` | None | `200` `{ "product": product }` |
-| `POST /api/products` | `name`, `category`, `sku`, `shade`, `price`, optional `brand`, `quantity`, `reorderPoint`, `batchCode`, `expiryDate` | `201` `{ "product": product }` |
-| `PATCH /api/products/:id` | One or more of `name`, `category`, `sku`, `shade`, `price`, `reorderPoint`, optional `brand` | `200` `{ "product": product }` |
+| `POST /api/products` | Product fields as JSON, or multipart fields `product` (JSON string) and optional `image` file | `201` `{ "product": product }` |
+| `PATCH /api/products/:id` | One or more of `name`, `category`, `sku`, `shade`, `price`, `reorderPoint`, optional `brand`; or multipart fields `product` (JSON string) and optional replacement `image` file | `200` `{ "product": product }` |
 | `POST /api/products/:id/archive` | None | `200` `{ "product": product }` |
 | `POST /api/products/:id/restore` | None | `200` `{ "product": product }` |
 | `DELETE /api/products/:id` | None; compatibility alias for archive | `200` `{ "message": "Product archived.", "product": product }` |
@@ -38,6 +38,7 @@ A product object has exactly these fields:
   "sku": "LIP-001",
   "brand": "Ba'Oré",
   "shade": "Rosewood",
+  "imageUrl": null,
   "quantity": 28,
   "reorderPoint": 5,
   "batches": [
@@ -51,6 +52,8 @@ A product object has exactly these fields:
   "updatedAt": "2026-11-21T00:00:00.000Z"
 }
 ```
+
+`imageUrl` is null when no uploaded image is set. Otherwise it is a server-generated `/uploads/products/...` path served by the API server.
 
 `reorderPoint` is per SKU and defaults to 5 for new products and existing records without the field. `stockStatus` is derived and not stored: `out_of_stock` at 0, `low_stock` for positive quantities at or below `reorderPoint`, and `in_stock` above it. A reorder point of 0 disables the low-stock band.
 
@@ -80,6 +83,7 @@ Bodies are strict Zod schemas. Unknown fields, malformed JSON, and non-object bo
 | `expiryDate` | Optional on create only when opening quantity is 0; required with a positive opening quantity. Valid calendar date from **2025-01-01 to 2050-12-31**. |
 | `reorderPoint` | Optional on create; editable on update. A JSON whole number from **0 to 99,999**. Defaults to 5. Strings, decimals, negatives, and values above the ceiling are rejected. |
 | `price` | Required on create. A JSON number in pesos from **0 to 10,000.00**, with at most two decimal places (Decision D9). |
+| `image` | Optional on create or edit. JPEG, PNG, or WebP only; maximum 3 MB. The backend verifies the image signature and assigns a random filename. On edit, omitting the file keeps the current image; a replacement removes the prior stored image after the product is updated. |
 
 The numeric and text checks reuse shared helpers in `server/src/validation/fieldRules.js` and `server/src/models/validators.js`, which the Mongoose schema also uses.
 
@@ -99,6 +103,8 @@ An `:id` that is not a 24-character hex ObjectId returns `400` with `Invalid pro
 4. Commit.
 
 Any failure aborts the transaction, so a product is never left without its opening movement. A quantity of 0 inserts no movement. A transient transaction error reruns the whole transaction up to 5 times, then returns `503`. There is no non-transactional fallback.
+
+When an image is supplied, the browser sends product data and the file as `multipart/form-data`. The server validates and stores the file in `server/uploads/products/`, then saves only its generated relative path on the product document. The upload is limited to JPEG, PNG, and WebP files up to 3 MB; the backend checks the file signature as well as the claimed MIME type. Uploaded files are ignored by Git. Local deployments must keep this folder persistent and include it in backups; ephemeral hosting should use persistent/object storage instead.
 
 ## Edit, archive, and restore
 

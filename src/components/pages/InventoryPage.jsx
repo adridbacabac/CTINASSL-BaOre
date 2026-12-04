@@ -1,6 +1,6 @@
 import React from "react";
 import { Archive, ClipboardList, Download, Package, Pencil, Plus, RefreshCw, RotateCcw, Search } from "lucide-react";
-import { listAllProductsRequest } from "../../lib/api";
+import { apiAssetUrl, listAllProductsRequest } from "../../lib/api";
 import { catalogView, expiryStatus, partitionByAvailability, productsToCsv } from "../../lib/products";
 import { DEFAULT_PAGE_SIZE } from "../../lib/constants";
 import { PaginationControls } from "../layout/PaginationControls";
@@ -39,6 +39,7 @@ const productImagesByName = {
 };
 
 function productImageFor(item) {
+  if (item.imageUrl) return apiAssetUrl(item.imageUrl);
   return productImagesBySku[item.sku] ?? productImagesByName[item.name] ?? null;
 }
 
